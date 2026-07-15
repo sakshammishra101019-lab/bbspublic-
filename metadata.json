@@ -1,0 +1,6 @@
+{
+  "name": "BBS Public Inter College",
+  "description": "Official portal of Brij Behari Sahai Public Inter College, Shivkuti, Prayagraj. Excellence in education with modern facilities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
