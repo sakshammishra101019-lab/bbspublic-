@@ -1,1905 +1,1530 @@
 import React, { useState, useEffect, useRef } from "react";
-import { 
-  GraduationCap, ArrowRight, Compass, ShieldCheck, Cpu, Star, ExternalLink, 
-  Calendar, Users, Heart, Menu, X, Sun, Moon, Bell, ChevronRight, Award, 
-  BookOpen, Quote, CheckCircle2, Microscope, Computer, Trophy, Bus, Tv, 
-  HelpCircle, User, Mail, Phone, FileText, Calculator, Printer, Landmark, 
-  ClipboardList, Info, Check, Eye, ZoomIn, Image as ImageIcon, ChevronDown 
+import {
+  Sparkles,
+  Plus,
+  Trash2,
+  User,
+  Globe,
+  Paperclip,
+  ArrowUp,
+  ExternalLink,
+  Code,
+  PenTool,
+  Clock,
+  Menu,
+  X,
+  BookOpen,
+  ChevronDown,
+  Shield,
+  RefreshCw,
+  MoreVertical,
+  Brain,
+  Zap,
+  Cpu,
+  Compass,
+  ArrowLeft,
+  LogOut,
+  LogIn,
+  UserPlus,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { Conversation, Message, LimitState } from "./types";
+import { MarkdownRenderer } from "./components/MarkdownRenderer";
+import { RateLimitWidget } from "./components/RateLimitWidget";
+import { auth, googleProvider } from "./firebase";
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  User as FirebaseUser,
+  sendSignInLinkToEmail,
+  isSignInWithEmailLink,
+  signInWithEmailLink,
+} from "firebase/auth";
 
-// --- TYPES & DATA INTERFACES ---
-interface QuickNotice {
+interface AIModelOption {
   id: string;
-  text: string;
-  isImportant?: boolean;
-}
-
-interface StreamDetail {
   name: string;
-  description: string;
-  subjects: string[];
-  careers: string[];
+  icon: string;
+  desc: string;
+  badge: string;
 }
 
-interface ClassFee {
-  className: string;
-  admissionFee: number;
-  monthlyTuition: number;
-  examFeePerTerm: number;
-  labFeeAnnually?: number;
-}
-
-interface InquiryFormData {
-  fullName: string;
-  parentName: string;
-  email: string;
-  phone: string;
-  classApplied: string;
-  previousSchool?: string;
-  notes?: string;
-}
-
-interface InquiryReceipt extends InquiryFormData {
-  receiptNo: string;
-  date: string;
-}
-
-interface Facility {
-  id: string;
-  title: string;
-  description: string;
-  icon: React.ReactNode;
-  details: string[];
-}
-
-interface GalleryItem {
-  id: string;
-  title: string;
-  category: "campus" | "labs" | "sports" | "cultural";
-  imageUrl: string;
-  description: string;
-}
-
-// --- DATA DEFINITIONS ---
-const notices: QuickNotice[] = [
-  { id: "1", text: "Admissions Open for Session 2026-2027 (Nursery to Class XII). Apply online today!", isImportant: true },
-  { id: "2", text: "Congratulations to BBSPIC toppers! 100% success rate in CBSE & UP Board Examinations.", isImportant: false },
-  { id: "3", text: "Newly upgraded Robotics and Advanced AI laboratories inaugurated for modern child wings.", isImportant: false }
+const AI_MODELS: AIModelOption[] = [
+  { id: "searchgpt", name: "SearchGPT", icon: "🤖", desc: "Search-grounded web intelligent assistant", badge: "Live" },
+  { id: "gemini", name: "Gemini 3.5", icon: "✨", desc: "Google Gemini 3.5 Flash standard speed", badge: "Free" },
+  { id: "gpt", name: "GPT-4o", icon: "⚡", desc: "Simulated OpenAI GPT-4o language style", badge: "Free" },
+  { id: "claude", name: "Claude 3.5", icon: "🧠", desc: "Simulated Anthropic Claude 3.5 detailed style", badge: "Free" },
+  { id: "deepseek", name: "DeepSeek-R1", icon: "🔮", desc: "Simulated DeepSeek reasoning logic engine", badge: "Think" },
+  { id: "pollinations", name: "Pollination AI", icon: "🎨", desc: "Free Stable Diffusion Text-To-Image art generator", badge: "Image" },
 ];
 
-const streams: StreamDetail[] = [
+const QUICK_PROMPTS = [
   {
-    name: "Science (PCM)",
-    description: "Tailored for students aiming for premium careers in engineering, space tech, and coding.",
-    subjects: ["Physics", "Chemistry", "Mathematics", "English Core", "Computer Science"],
-    careers: ["B.Tech / B.E.", "Data Science & AI", "Defense Services (NDA)", "Architecture"]
+    icon: <Code className="w-5 h-5 text-cyan-400" />,
+    title: "Explain code concepts",
+    desc: "How does a sliding window rate limiter work in Node.js?",
+    prompt: "Can you explain how an in-memory sliding window rate limiter works? Provide a beautiful, fully-commented TypeScript Express example.",
   },
   {
-    name: "Science (PCB)",
-    description: "Designed for medical researchers, biotechnologists, and life science career wings.",
-    subjects: ["Physics", "Chemistry", "Biology", "English Core", "Biotechnology"],
-    careers: ["MBBS / BDS", "Biotechnology", "Pharmacy & Lab Science", "Genetic Engineering"]
+    icon: <PenTool className="w-5 h-5 text-emerald-400" />,
+    title: "Brainstorm creative copy",
+    desc: "Write an announcement for a Robotics Lab",
+    prompt: "Draft a modern, engaging email newsletter announcement for a new state-of-the-art Robotics and AI Laboratory.",
   },
   {
-    name: "Commerce",
-    description: "Focuses on business finance, auditing, corporate law, economics, and administration.",
-    subjects: ["Accountancy", "Business Studies", "Economics", "English Core", "Mathematics"],
-    careers: ["Chartered Accountant (CA)", "Investment Banking", "Corporate Lawyer", "MBA / Business Admin"]
+    icon: <Compass className="w-5 h-5 text-amber-400" />,
+    title: "CBSE Physics Help",
+    desc: "Explain Electrostatics in simple terms",
+    prompt: "Can you explain Electrostatics (Class XII Physics syllabus) in clear, simple terms with 3 key formulas and real-life analogies?",
   },
   {
-    name: "Humanities (Arts)",
-    description: "For scholars interested in history, literature, civil services, and fine arts.",
-    subjects: ["History", "Political Science", "Geography", "English Core", "Sociology / Hindi"],
-    careers: ["Civil Services (UPSC)", "Journalism & Media", "Integrated Law (BA LLB)", "Sanskrit Scholars"]
-  }
+    icon: <BookOpen className="w-5 h-5 text-sky-400" />,
+    title: "Plan curriculum study",
+    desc: "CBSE board preparation strategies",
+    prompt: "Give me a high-performance 30-day study strategy and revision timetable for scoring 95%+ in Senior Secondary Board exams.",
+  },
 ];
 
-const classFees: ClassFee[] = [
-  { className: "Nursery - UKG", admissionFee: 2500, monthlyTuition: 1500, examFeePerTerm: 400 },
-  { className: "Class I - V", admissionFee: 3000, monthlyTuition: 1800, examFeePerTerm: 500 },
-  { className: "Class VI - VIII", admissionFee: 3500, monthlyTuition: 2200, examFeePerTerm: 600 },
-  { className: "Class IX - X", admissionFee: 4000, monthlyTuition: 2500, examFeePerTerm: 700 },
-  { className: "Class XI - XII (Science)", admissionFee: 5000, monthlyTuition: 3200, examFeePerTerm: 1000, labFeeAnnually: 1500 },
-  { className: "Class XI - XII (Commerce/Arts)", admissionFee: 4500, monthlyTuition: 2800, examFeePerTerm: 850 }
-];
+export default function App() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string>("");
+  const [input, setInput] = useState<string>("");
+  const [selectedModel, setSelectedModel] = useState<string>("searchgpt");
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [limits, setLimits] = useState<LimitState | null>(null);
+  const [showLimitModal, setShowLimitModal] = useState<boolean>(false);
+  const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
+  const [showDetailsDropdown, setShowDetailsDropdown] = useState<boolean>(false);
+  const [clientId, setClientId] = useState<string>("");
+  const [apiConfig, setApiConfig] = useState<{
+    hasOpenAI: boolean;
+    hasAnthropic: boolean;
+    hasDeepSeek: boolean;
+    hasGemini: boolean;
+  } | null>(null);
 
-const galleryItems: GalleryItem[] = [
-  {
-    id: "1",
-    title: "Administrative Block & Courtyard",
-    category: "campus",
-    imageUrl: "https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&q=80&w=800",
-    description: "The main gateway of Brij Behari Sahai Public Inter College Prayagraj, boasting clean spaces."
-  },
-  {
-    id: "2",
-    title: "Organic Chemistry Laboratory",
-    category: "labs",
-    imageUrl: "https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&q=80&w=800",
-    description: "High school scholars performing organic compound chemical analyses under expert staff safety."
-  },
-  {
-    id: "3",
-    title: "Annual Sports Turf Finals",
-    category: "sports",
-    imageUrl: "https://images.unsplash.com/photo-1531415074968-036ba1b575da?auto=format&fit=crop&q=80&w=800",
-    description: "BBSPIC Blue House champions lifting the intermediate league championship trophy."
-  },
-  {
-    id: "4",
-    title: "Saraswati Puja Cultural Dance",
-    category: "cultural",
-    imageUrl: "https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&q=80&w=800",
-    description: "Junior scholars staging classical dance assemblies honoring the divine spark of knowledge."
-  },
-  {
-    id: "5",
-    title: "Modern Robotics & AI Unit",
-    category: "labs",
-    imageUrl: "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?auto=format&fit=crop&q=80&w=800",
-    description: "Hands-on coding, microprocessors, and autonomous robotics workshops in the computer block."
-  },
-  {
-    id: "6",
-    title: "Smart Multimedia Interactive Class",
-    category: "campus",
-    imageUrl: "https://images.unsplash.com/photo-1576267423445-b2e0074d68a4?auto=format&fit=crop&q=80&w=800",
-    description: "Advanced UHD interactive touchscreen screens rendering complex 3D molecular pathways."
-  }
-];
+  // Authentication State
+  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [authMode, setAuthMode] = useState<"login" | "signup" | "passwordless">("passwordless");
+  const [authEmail, setAuthEmail] = useState<string>("");
+  const [authPassword, setAuthPassword] = useState<string>("");
+  const [authError, setAuthError] = useState<string>("");
+  const [authSubmitting, setAuthSubmitting] = useState<boolean>(false);
 
-const faqs = [
-  {
-    question: "What are the school hours for different sections?",
-    answer: "Primary Wings (Nursery to UKG) operate from 8:00 AM to 12:30 PM. Classes I to XII operate from 7:30 AM to 1:40 PM. Timing changes for weather are calibrated dynamically based on DM guidelines."
-  },
-  {
-    question: "Is BBSPIC CBSE patterned?",
-    answer: "Yes. BBSPIC follows strict CBSE curriculum blueprints for Nursery to Senior Secondary, preparing pupils for national entrance tests like JEE/NEET, under BBS Shiksha Samiti."
-  },
-  {
-    question: "Is GPS secure transport available for distant sectors?",
-    answer: "Absolutely. Our school maintains a private fleet of secure, GPS-linked buses covering Phaphamau, Katra, Shivkuti, Phulpur, and Teliyarganj, driven by certified pilots."
-  },
-  {
-    question: "Does the school host periodic parent counseling sessions?",
-    answer: "Yes, parent-teacher reviews are organized monthly after terminal tests. Counselor feedback is always available for personal child guidance."
-  }
-];
+  // Password-less State
+  const [magicLinkSent, setMagicLinkSent] = useState<boolean>(false);
+  const [verifyingLink, setVerifyingLink] = useState<boolean>(false);
+  const [promptEmailForCompletion, setPromptEmailForCompletion] = useState<boolean>(false);
+  const [completionEmail, setCompletionEmail] = useState<string>("");
 
-// --- 3D INTERACTIVE BACKDROP CANVAS ---
-function Background3D({ isDark }: { isDark: boolean }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Attachment references (simulated)
+  const [attachment, setAttachment] = useState<{ name: string; type: string; base64?: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let animId: number;
-    let width = (canvas.width = window.innerWidth);
-    let height = (canvas.height = window.innerHeight);
-
-    const particles: { x: number; y: number; z: number; color: string; size: number }[] = [];
-    const count = 100;
-    const colors = ["#1d4ed8", "#3b82f6", "#0d9488", "#d97706", "#6366f1"];
-
-    for (let i = 0; i < count; i++) {
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 2 - 1);
-      const radius = 120 + Math.random() * 280;
-      particles.push({
-        x: radius * Math.sin(phi) * Math.cos(theta),
-        y: radius * Math.sin(phi) * Math.sin(theta),
-        z: radius * Math.cos(phi),
-        color: colors[Math.floor(Math.random() * colors.length)],
-        size: Math.random() * 2 + 1
-      });
+  const fetchApiConfig = async () => {
+    try {
+      const res = await fetch("/api/config");
+      if (res.ok) {
+        const data = await res.json();
+        setApiConfig(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch API config:", e);
     }
+  };
 
-    const handleResize = () => {
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
-    };
-    window.addEventListener("resize", handleResize);
+  // Firebase auth state observer
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthLoading(false);
+      if (firebaseUser) {
+        setClientId(firebaseUser.uid);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
 
-    let rotateAngle = 0.0006;
-    const render = () => {
-      ctx.fillStyle = isDark ? "rgba(11, 15, 25, 0.2)" : "rgba(248, 250, 252, 0.2)";
-      ctx.fillRect(0, 0, width, height);
-
-      const scaleFov = 350;
-      const projected = particles.map(p => {
-        // Simple Y-rotation
-        const cos = Math.cos(rotateAngle);
-        const sin = Math.sin(rotateAngle);
-        const rx = p.x * cos - p.z * sin;
-        const rz = p.x * sin + p.z * cos;
-        p.x = rx;
-        p.z = rz;
-
-        const scale = scaleFov / (scaleFov + rz + 150);
-        return {
-          x: rx * scale + width / 2,
-          y: p.y * scale + height / 2,
-          size: p.size * scale * 1.6,
-          color: p.color,
-          z: rz
-        };
-      });
-
-      // Draw constellation strings
-      for (let i = 0; i < projected.length; i++) {
-        for (let j = i + 1; j < projected.length; j++) {
-          const dx = projected[i].x - projected[j].x;
-          const dy = projected[i].y - projected[j].y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < 100) {
-            ctx.beginPath();
-            ctx.moveTo(projected[i].x, projected[i].y);
-            ctx.lineTo(projected[j].x, projected[j].y);
-            ctx.strokeStyle = isDark 
-              ? `rgba(99, 102, 241, ${(1 - dist/100) * 0.08})` 
-              : `rgba(29, 78, 216, ${(1 - dist/100) * 0.06})`;
-            ctx.lineWidth = 0.5;
-            ctx.stroke();
+  // Handle password-less email link login upon redirection
+  useEffect(() => {
+    const checkEmailLink = async () => {
+      if (isSignInWithEmailLink(auth, window.location.href)) {
+        setVerifyingLink(true);
+        const storedEmail = window.localStorage.getItem("emailForSignIn");
+        if (storedEmail) {
+          try {
+            await signInWithEmailLink(auth, storedEmail, window.location.href);
+            window.localStorage.removeItem("emailForSignIn");
+            // Clean up url
+            window.history.replaceState({}, document.title, window.location.pathname);
+          } catch (err: any) {
+            console.error("Error signing in with email link:", err);
+            setAuthError(err.message || "Failed to complete email link sign-in. Link may be expired or already used.");
+          } finally {
+            setVerifyingLink(false);
           }
+        } else {
+          // No email in local storage. Prompt the user for email
+          setPromptEmailForCompletion(true);
+          setVerifyingLink(false);
         }
       }
-
-      // Draw dots
-      projected.sort((a, b) => b.z - a.z).forEach(p => {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fillStyle = p.color;
-        ctx.fill();
-      });
-
-      animId = requestAnimationFrame(render);
     };
-
-    render();
-    return () => {
-      window.removeEventListener("resize", handleResize);
-      cancelAnimationFrame(animId);
-    };
-  }, [isDark]);
-
-  return <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none -z-10 w-full h-full" />;
-}
-
-// --- MAIN MASTER APPLET COMPONENT ---
-export default function App() {
-  const [activeSection, setActiveSection] = useState("home");
-  const [isDark, setIsDark] = useState(false);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [currentNoticeIdx, setCurrentNoticeIdx] = useState(0);
-
-  // Theme support
-  useEffect(() => {
-    const root = document.documentElement;
-    const localTheme = localStorage.getItem("bbspic_theme");
-    const isSystemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const initialDark = localTheme === "dark" || (!localTheme && isSystemDark);
-    
-    setIsDark(initialDark);
-    if (initialDark) {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
+    checkEmailLink();
   }, []);
 
-  const toggleTheme = () => {
-    const root = document.documentElement;
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    if (nextDark) {
-      root.classList.add("dark");
-      localStorage.setItem("bbspic_theme", "dark");
-    } else {
-      root.classList.remove("dark");
-      localStorage.setItem("bbspic_theme", "light");
-    }
-  };
-
-  // Scroll observer
+  // Initialize Client ID and Load Conversations based on authenticated user
   useEffect(() => {
-    const sections = ["home", "about", "academics", "facilities", "admissions", "gallery", "contact"];
-    const observerOptions = { root: null, rootMargin: "-30% 0px -40% 0px", threshold: 0 };
-    
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          setActiveSection(entry.target.id);
+    if (user) {
+      const storedConv = localStorage.getItem(`gemini_conversations_${user.uid}`);
+      if (storedConv) {
+        try {
+          const parsed = JSON.parse(storedConv);
+          setConversations(parsed);
+          if (parsed.length > 0) {
+            setActiveConvId(parsed[0].id);
+          } else {
+            setActiveConvId("");
+          }
+        } catch (e) {
+          console.error("Failed to parse conversations", e);
         }
-      });
-    }, observerOptions);
+      } else {
+        setConversations([]);
+        setActiveConvId("");
+      }
+      fetchLimits(user.uid);
+    }
+    fetchApiConfig();
+  }, [user]);
 
-    sections.forEach(id => {
-      const el = document.getElementById(id);
-      if (el) observer.observe(el);
-    });
-
-    return () => observer.disconnect();
-  }, []);
-
-  // Notice ticker
+  // Sync Conversations to LocalStorage
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentNoticeIdx(prev => (prev + 1) % notices.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, []);
+    if (user) {
+      if (conversations.length > 0) {
+        localStorage.setItem(`gemini_conversations_${user.uid}`, JSON.stringify(conversations));
+      } else {
+        localStorage.removeItem(`gemini_conversations_${user.uid}`);
+      }
+    }
+  }, [conversations, user]);
 
-  const handleScrollToSection = (id: string) => {
-    setActiveSection(id);
-    setIsMenuOpen(false);
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [conversations, activeConvId, isLoading]);
+
+  const hasKey = (modelId: string) => {
+    if (!apiConfig) return false;
+    if (modelId === "gpt") return apiConfig.hasOpenAI;
+    if (modelId === "claude") return apiConfig.hasAnthropic;
+    if (modelId === "deepseek") return apiConfig.hasDeepSeek;
+    if (modelId === "gemini") return apiConfig.hasGemini;
+    if (modelId === "searchgpt") return apiConfig.hasGemini;
+    return false;
+  };
+
+  const getDynamicDesc = (model: AIModelOption) => {
+    if (model.id === "gpt") {
+      return "OpenAI GPT-4o style engine";
+    }
+    if (model.id === "claude") {
+      return "Anthropic Claude 3.5 style engine";
+    }
+    if (model.id === "deepseek") {
+      return "DeepSeek-R1 reasoning engine";
+    }
+    if (model.id === "gemini") {
+      return "Google Gemini 3.5 Flash engine";
+    }
+    if (model.id === "searchgpt") {
+      return "Web-grounded search assistant";
+    }
+    return model.desc;
+  };
+
+  // Auth Handlers
+  const handleGoogleSignIn = async () => {
+    setAuthSubmitting(true);
+    setAuthError("");
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: any) {
+      console.error(err);
+      let errMsg = err.message || "Google sign-in failed. Please try again.";
+      if (err.code === "auth/operation-not-allowed") {
+        errMsg = "Google Sign-In is not enabled in your Firebase project. Please go to Firebase Console > Authentication > Sign-in method and enable Google provider.";
+      } else if (err.code === "auth/invalid-credential") {
+        errMsg = "Invalid or restricted credentials. Please verify that Google Sign-In is properly enabled and configured (e.g. Authorized Domains, OAuth client credentials, SHA certificates) in your Firebase Console.";
+      }
+      setAuthError(errMsg);
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
-  // About us state
-  const [aboutTab, setAboutTab] = useState<"history" | "manager" | "vision">("history");
-
-  // Academics state
-  const [activeStream, setActiveStream] = useState(0);
-
-  // Facilities state
-  const [activeFacility, setActiveFacility] = useState("labs");
-  const facilitiesList: Facility[] = [
-    {
-      id: "labs",
-      title: "Science Laboratories",
-      description: "Advanced safety-compliant physical, chemical, and life science blocks with professional apparatus.",
-      icon: <Microscope className="w-5 h-5" />,
-      details: [
-        "Physics lab equipped with precision optical benches & electronics sets",
-        "Chemistry lab setup with distilled chemical zones and fully safe venting systems",
-        "Biology lab showcasing detailed skeletal structures and HD microscope grids",
-        "Supervised strictly under certified laboratory assistants daily"
-      ]
-    },
-    {
-      id: "computer",
-      title: "Robotic & AI Computer Hub",
-      description: "High-speed computing systems for intermediate coding classes, database analysis, and logical engineering.",
-      icon: <Computer className="w-5 h-5" />,
-      details: [
-        "40+ dual-screen personal computing setups running fast operating platforms",
-        "Dedicated high-speed fiber lines with active child safety filter firewalls",
-        "Preconfigured coding environments: Python, Scratch, C++ & Java blocks",
-        "Robotics testbeds with programmable boards & motion engines"
-      ]
-    },
-    {
-      id: "library",
-      title: "Interactive Digital Library",
-      description: "A wide catalog of physical references and online learning vaults for boards preparation.",
-      icon: <BookOpen className="w-5 h-5" />,
-      details: [
-        "5,000+ scholastic volumes, reference guides, and monthly publications",
-        "Dedicated silent cabins for intermediate aspirants (IIT-JEE / NEET / CLAT prep)",
-        "Automated digital logging terminal with remote access parameters",
-        "Complete set of CBSE sample papers & 15-year board solutions"
-      ]
-    },
-    {
-      id: "sports",
-      title: "Sports Fields & Arena",
-      description: "Nurturing coordination, discipline, and outstanding athletic leadership under professional coaching masters.",
-      icon: <Trophy className="w-5 h-5" />,
-      details: [
-        "Full-sized outdoor courts configured for volleyball, basketball & track",
-        "Professional cricket nets with customizable spin bowler machines",
-        "Spacious indoor recreational halls supporting chess, table tennis & carrom",
-        "Periodic inter-house sports drills & fitness assessments"
-      ]
-    }
-  ];
-  const selectedFacility = facilitiesList.find(f => f.id === activeFacility) || facilitiesList[0];
-
-  // Admissions & Receipt state
-  const [formData, setFormData] = useState<InquiryFormData>({
-    fullName: "", parentName: "", email: "", phone: "", classApplied: "Class I - V", previousSchool: "", notes: ""
-  });
-  const [generatedReceipt, setGeneratedReceipt] = useState<InquiryReceipt | null>(null);
-  const [isFiling, setIsFiling] = useState(false);
-
-  // Live calculator states
-  const [calcClassIdx, setCalcClassIdx] = useState(4); // default Class XI - XII
-  const [optTransit, setOptTransit] = useState(false);
-  const [transitDistance, setTransitDistance] = useState("medium");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("bbspic_receipt_store");
-    if (saved) {
-      try { setGeneratedReceipt(JSON.parse(saved)); } catch (e) { console.error(e); }
-    }
-  }, []);
-
-  const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-    setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
-  };
-
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handlePasswordlessAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName || !formData.parentName || !formData.phone) {
-      alert("Please provide all required student details, parent name, and contact phone.");
+    if (!authEmail.trim()) {
+      setAuthError("Please enter your email address.");
       return;
     }
-    setIsFiling(true);
-    setTimeout(() => {
-      const receiptNo = `BBSPIC/2026/REG-${Math.floor(100000 + Math.random() * 900000)}`;
-      const newRec: InquiryReceipt = {
-        ...formData,
-        receiptNo,
-        date: new Date().toLocaleDateString("en-US", { year: 'numeric', month: 'long', day: 'numeric' })
+    setAuthSubmitting(true);
+    setAuthError("");
+    setMagicLinkSent(false);
+    try {
+      const actionCodeSettings = {
+        url: window.location.href, // Redirect back to this exact page
+        handleCodeInApp: true,
       };
-      localStorage.setItem("bbspic_receipt_store", JSON.stringify(newRec));
-      setGeneratedReceipt(newRec);
-      setIsFiling(false);
-    }, 1200);
+      await sendSignInLinkToEmail(auth, authEmail, actionCodeSettings);
+      window.localStorage.setItem("emailForSignIn", authEmail);
+      setMagicLinkSent(true);
+    } catch (err: any) {
+      console.error(err);
+      let errMsg = err.message || "Failed to send sign-in link.";
+      if (err.code === "auth/operation-not-allowed") {
+        errMsg = "Email link (Passwordless) sign-in is not enabled in your Firebase project. Please go to Firebase Console > Authentication > Sign-in method and enable 'Email link (passwordless sign-in)' under Email/Password provider.";
+      }
+      setAuthError(errMsg);
+    } finally {
+      setAuthSubmitting(false);
+    }
   };
 
-  // Fee calculation values
-  const currentFeeModel = classFees[calcClassIdx];
-  const transitFee = optTransit ? (transitDistance === "short" ? 850 : transitDistance === "medium" ? 1300 : 1800) : 0;
-  const totalQuarterly = (currentFeeModel.monthlyTuition * 3) + currentFeeModel.examFeePerTerm + ((currentFeeModel.labFeeAnnually || 0) / 4) + (transitFee * 3);
-  const startupTotal = currentFeeModel.admissionFee + currentFeeModel.monthlyTuition + currentFeeModel.examFeePerTerm;
-
-  // Gallery Filter
-  const [galleryFilter, setGalleryFilter] = useState<"all" | "campus" | "labs" | "sports" | "cultural">("all");
-  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const filteredGallery = galleryFilter === "all" ? galleryItems : galleryItems.filter(item => item.category === galleryFilter);
-
-  // Contact FAQ index
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [msgInput, setMsgInput] = useState({ name: "", email: "", msg: "" });
-  const [msgStatus, setMsgStatus] = useState<"idle" | "sending" | "sent">("idle");
-
-  const handleMessageSend = (e: React.FormEvent) => {
+  const handleCompleteEmailLinkSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!msgInput.name || !msgInput.msg) return;
-    setMsgStatus("sending");
-    setTimeout(() => {
-      setMsgStatus("sent");
-      setMsgInput({ name: "", email: "", msg: "" });
-    }, 1000);
+    if (!completionEmail.trim()) {
+      setAuthError("Please enter your email address to verify.");
+      return;
+    }
+    setAuthSubmitting(true);
+    setAuthError("");
+    try {
+      await signInWithEmailLink(auth, completionEmail, window.location.href);
+      window.localStorage.removeItem("emailForSignIn");
+      setPromptEmailForCompletion(false);
+      // Clean up url
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch (err: any) {
+      console.error(err);
+      setAuthError(err.message || "Failed to complete email link sign-in. Make sure it matches the email where the link was sent.");
+    } finally {
+      setAuthSubmitting(false);
+    }
   };
 
-  return (
-    <div className="min-h-screen font-sans bg-slate-50 dark:bg-[#0b0f19] text-slate-800 dark:text-slate-100 transition-colors duration-300 relative overflow-x-hidden selection:bg-primary-600 selection:text-white">
-      
-      {/* 3D constellation mathematical background projection */}
-      <Background3D isDark={isDark} />
+  const handleEmailAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authEmail.trim() || !authPassword.trim()) {
+      setAuthError("Please fill in all fields.");
+      return;
+    }
+    setAuthSubmitting(true);
+    setAuthError("");
+    try {
+      if (authMode === "login") {
+        await signInWithEmailAndPassword(auth, authEmail, authPassword);
+      } else {
+        await createUserWithEmailAndPassword(auth, authEmail, authPassword);
+      }
+    } catch (err: any) {
+      console.error(err);
+      let errMsg = "Authentication failed.";
+      if (err.code === "auth/user-not-found" || err.code === "auth/wrong-password") {
+        errMsg = "Invalid email or password.";
+      } else if (err.code === "auth/invalid-credential") {
+        errMsg = authMode === "login" 
+          ? "Invalid email or password, or your Firebase project's API key is restricted / invalid."
+          : "Could not create account. This usually indicates that the Firebase API key in your configuration is restricted, or the auth method is blocked.";
+      } else if (err.code === "auth/email-already-in-use") {
+        errMsg = "This email is already registered.";
+      } else if (err.code === "auth/weak-password") {
+        errMsg = "Password should be at least 6 characters.";
+      } else if (err.code === "auth/invalid-email") {
+        errMsg = "Invalid email address format.";
+      } else if (err.code === "auth/operation-not-allowed") {
+        errMsg = "Email/Password sign-in is not enabled in your Firebase project. Please go to Firebase Console > Authentication > Sign-in method and enable Email/Password provider.";
+      } else if (err.message) {
+        errMsg = err.message;
+      }
+      setAuthError(errMsg);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
 
-      {/* --- STICKY NOTICE & HEADER SECTION --- */}
-      <header className="fixed top-0 left-0 right-0 z-50 w-full transition-all">
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      setConversations([]);
+      setActiveConvId("");
+    } catch (err) {
+      console.error("Logout failed:", err);
+    }
+  };
+
+  // Fetch Rate Limits
+  const fetchLimits = async (cId?: string) => {
+    const idToUse = cId || clientId;
+    if (!idToUse) return;
+
+    try {
+      const res = await fetch("/api/limits", {
+        headers: {
+          "X-Client-ID": idToUse,
+        },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLimits(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch limits", e);
+    }
+  };
+
+  // Reset limits for testing/demo
+  const resetLimits = async () => {
+    if (!clientId) return;
+    try {
+      const res = await fetch("/api/limits/reset", {
+        method: "POST",
+        headers: {
+          "X-Client-ID": clientId,
+        },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLimits(data);
+        setShowLimitModal(false);
+      }
+    } catch (e) {
+      console.error("Failed to reset limits", e);
+    }
+  };
+
+  const getActiveConversation = (): Conversation | undefined => {
+    return conversations.find((c) => c.id === activeConvId);
+  };
+
+  const createNewConversation = () => {
+    const newConv: Conversation = {
+      id: "conv_" + Date.now(),
+      title: "New Chat",
+      messages: [],
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      useSearchGrounding: selectedModel === "searchgpt",
+    };
+
+    setConversations((prev) => [newConv, ...prev]);
+    setActiveConvId(newConv.id);
+    setIsSidebarOpen(false);
+  };
+
+  const deleteConversation = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updated = conversations.filter((c) => c.id !== id);
+    setConversations(updated);
+
+    if (activeConvId === id) {
+      if (updated.length > 0) {
+        setActiveConvId(updated[0].id);
+      } else {
+        setActiveConvId("");
+      }
+    }
+  };
+
+  const handleQuickPromptClick = (promptText: string) => {
+    setInput(promptText);
+  };
+
+  const handleAttachmentClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setAttachment({
+        name: file.name,
+        type: file.type,
+        base64: reader.result as string,
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSendMessage = async (textToSend?: string) => {
+    const messageContent = (textToSend || input).trim();
+    if (!messageContent && !attachment) return;
+
+    setInput("");
+    const currentAttachment = attachment;
+    setAttachment(null);
+
+    let currentConv = getActiveConversation();
+    let updatedConversations = [...conversations];
+
+    if (!currentConv) {
+      currentConv = {
+        id: "conv_" + Date.now(),
+        title: messageContent.slice(0, 30) || "Attachment Analysis",
+        messages: [],
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        useSearchGrounding: selectedModel === "searchgpt",
+      };
+      updatedConversations = [currentConv, ...updatedConversations];
+      setActiveConvId(currentConv.id);
+    }
+
+    const userMsg: Message = {
+      id: "msg_user_" + Date.now(),
+      role: "user",
+      content: currentAttachment 
+        ? `[Attachment: ${currentAttachment.name}]\n\n${messageContent}`
+        : messageContent,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+
+    const nextMessages = [...currentConv.messages, userMsg];
+    currentConv.messages = nextMessages;
+
+    if (currentConv.title === "New Chat" && messageContent) {
+      currentConv.title = messageContent.slice(0, 32) + (messageContent.length > 32 ? "..." : "");
+    }
+
+    setConversations(updatedConversations);
+    setIsLoading(true);
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Client-ID": clientId,
+        },
+        body: JSON.stringify({
+          messages: nextMessages.map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+          useSearchGrounding: selectedModel === "searchgpt",
+          selectedModel,
+        }),
+      });
+
+      if (res.status === 429) {
+        const data = await res.json();
+        setLimits({
+          limit: data.limit || 15,
+          remaining: 0,
+          resetAt: Date.now() + (data.resetInMs || 3600000),
+          resetInMs: data.resetInMs || 3600000,
+          count: data.limit || 15,
+        });
+        setShowLimitModal(true);
+        currentConv.messages = currentConv.messages.filter((m) => m.id !== userMsg.id);
+        setConversations([...updatedConversations]);
+        setIsLoading(false);
+        return;
+      }
+
+      if (!res.ok) {
+        let errorMsgText = "Could not complete the API stream safely. Please try again.";
+        try {
+          const errData = await res.json();
+          if (errData && errData.message) {
+            errorMsgText = errData.message;
+          } else if (errData && errData.error) {
+            errorMsgText = errData.error;
+          }
+        } catch (_) {
+          // ignore parsing error
+        }
+        throw new Error(errorMsgText);
+      }
+
+      const data = await res.json();
+
+      const botMsg: Message = {
+        id: "msg_bot_" + Date.now(),
+        role: "assistant",
+        content: data.content,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        sources: data.sources,
+        isReal: data.isReal,
+      };
+
+      currentConv.messages = [...nextMessages, botMsg];
+      setConversations([...updatedConversations]);
+
+      if (data.limits) {
+        setLimits(data.limits);
+      }
+    } catch (e: any) {
+      console.error(e);
+      const errorMsg: Message = {
+        id: "msg_err_" + Date.now(),
+        role: "assistant",
+        content: `⚠️ **Connection Error**: ${e.message || "Could not complete the API stream safely. Please try again."}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      };
+      currentConv.messages = [...nextMessages, errorMsg];
+      setConversations([...updatedConversations]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSendMessage();
+    }
+  };
+
+  const activeConv = getActiveConversation();
+  const currentModelObj = AI_MODELS.find((m) => m.id === selectedModel) || AI_MODELS[0];
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#030712] text-slate-100 relative overflow-hidden">
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-950/15 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-indigo-950/20 filter blur-[150px] rounded-full pointer-events-none -z-10" />
         
-        {/* Rolling Urgent Notices */}
-        <div className="bg-primary-900 text-white text-[11px] sm:text-xs py-2 px-4 flex items-center justify-between border-b border-white/5 relative overflow-hidden h-9">
-          <div className="flex items-center space-x-2 shrink-0 bg-amber-500 text-primary-900 font-extrabold px-2 py-0.5 rounded text-[10px] uppercase tracking-wider animate-pulse">
-            <Bell className="w-3 h-3" />
-            <span>Bulletin</span>
+        <div className="flex flex-col items-center gap-4 animate-pulse">
+          <div className="bg-gradient-to-tr from-cyan-500 to-indigo-600 p-4 rounded-3xl shadow-xl shadow-cyan-500/10">
+            <Cpu className="w-8 h-8 text-white animate-spin" style={{ animationDuration: '3s' }} />
           </div>
-          <div className="flex-1 relative overflow-hidden mx-3 h-4 flex items-center justify-center">
-            {notices.map((notice, idx) => (
-              <div 
-                key={notice.id} 
-                className={`absolute w-full truncate text-center font-medium transition-all duration-700 transform ${
-                  idx === currentNoticeIdx ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0 pointer-events-none"
-                }`}
-              >
-                <span>{notice.text}</span>
-                {notice.isImportant && (
-                  <span className="ml-2 bg-red-600 text-white text-[9px] px-1.5 py-0.2 rounded-full uppercase font-bold shrink-0">Urgent</span>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="hidden sm:block text-[10px] font-mono opacity-80 text-amber-400">SESSION 2026-27</div>
+          <h2 className="text-xs font-extrabold text-slate-400 tracking-widest font-mono uppercase">
+            Establishing Secure Gateway...
+          </h2>
         </div>
+      </div>
+    );
+  }
 
-        {/* Primary Navbar */}
-        <div className="glass-panel backdrop-blur-md bg-white/90 dark:bg-[#0c1221]/90 shadow-md border-b border-slate-200/50 dark:border-slate-800/40 py-3.5 transition-colors duration-300">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-            
-            {/* Logo and Brand */}
-            <div onClick={() => handleScrollToSection("home")} className="flex items-center space-x-3 cursor-pointer group">
-              <div className="bg-gradient-to-br from-primary-600 to-indigo-700 text-white p-2.5 rounded-xl shadow-md group-hover:rotate-3 transition-transform">
-                <GraduationCap className="w-6.5 h-6.5" />
-              </div>
-              <div>
-                <h1 className="font-display font-extrabold text-lg sm:text-xl text-primary-900 dark:text-white leading-none tracking-tight">
-                  BBS PUBLIC
-                </h1>
-                <p className="text-[10px] sm:text-[11px] font-extrabold text-secondary-600 dark:text-teal-400 uppercase tracking-widest leading-none mt-1">
-                  INTER COLLEGE
-                </p>
-                <p className="text-[9px] text-slate-400 dark:text-slate-500 leading-none mt-0.5 hidden xs:block">
-                  Shivkuti, Prayagraj • Estd. 2004
-                </p>
-              </div>
-            </div>
-
-            {/* Desktop Navigation Links */}
-            <nav className="hidden lg:flex items-center space-x-1.5">
-              {[
-                { id: "home", label: "Home" },
-                { id: "about", label: "About Us" },
-                { id: "academics", label: "Academics" },
-                { id: "facilities", label: "Facilities" },
-                { id: "admissions", label: "Admissions" },
-                { id: "gallery", label: "Gallery" },
-                { id: "contact", label: "Contact Us" }
-              ].map(item => (
-                <button
-                  key={item.id}
-                  onClick={() => handleScrollToSection(item.id)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-all ${
-                    activeSection === item.id 
-                      ? "bg-primary-600 text-white shadow-md shadow-blue-600/10" 
-                      : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </nav>
-
-            {/* Controls */}
-            <div className="flex items-center space-x-1.5">
-              {/* Dark/Light mode toggle */}
-              <button
-                onClick={toggleTheme}
-                aria-label="Toggle Theme Mode"
-                className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-primary-900" />}
-              </button>
-
-              {/* Admission Call to Action */}
-              <button
-                onClick={() => handleScrollToSection("admissions")}
-                className="hidden sm:flex items-center space-x-1 bg-gradient-to-r from-secondary-600 to-primary-600 dark:from-teal-500 dark:to-blue-600 text-white px-4 py-2 rounded-lg text-xs font-bold shadow-md hover:scale-102 transition-transform"
-              >
-                <span>Apply Online</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-
-              {/* Hamburger */}
-              <button
-                onClick={() => setIsMenuOpen(!isMenuOpen)}
-                className="p-2 lg:hidden rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                aria-label="Toggle Mobile Menu"
-              >
-                {isMenuOpen ? <X className="w-5.5 h-5.5" /> : <Menu className="w-5.5 h-5.5" />}
-              </button>
-            </div>
-
+  if (verifyingLink) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#030712] text-slate-100 relative overflow-hidden">
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-950/15 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-indigo-950/20 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+        
+        <div className="flex flex-col items-center gap-4 text-center">
+          <div className="bg-gradient-to-tr from-cyan-500 to-indigo-600 p-4 rounded-3xl shadow-xl shadow-cyan-500/10">
+            <RefreshCw className="w-8 h-8 text-white animate-spin" />
           </div>
+          <h2 className="text-sm font-extrabold text-slate-200 tracking-wider font-mono uppercase">
+            Verifying secure sign-in link...
+          </h2>
+          <p className="text-xs text-slate-500 max-w-[280px]">
+            Please wait a moment while we process your request. Do not close this tab.
+          </p>
         </div>
+      </div>
+    );
+  }
 
-        {/* Mobile Drawer */}
-        {isMenuOpen && (
-          <div className="lg:hidden fixed inset-0 top-[120px] bg-slate-900/40 backdrop-blur-sm z-40 transition-opacity">
-            <div className="bg-white dark:bg-[#0c1221] mx-4 mt-2 p-5 rounded-2xl shadow-2xl border border-slate-200/50 dark:border-slate-800/80 flex flex-col space-y-2">
-              {[
-                { id: "home", label: "Home Portal" },
-                { id: "about", label: "About Us" },
-                { id: "academics", label: "Academics" },
-                { id: "facilities", label: "Facilities" },
-                { id: "admissions", label: "Admissions" },
-                { id: "gallery", label: "Gallery" },
-                { id: "contact", label: "Contact Us" }
-              ].map(item => (
-                <button
-                  key={item.id}
-                  onClick={() => handleScrollToSection(item.id)}
-                  className={`w-full text-left px-4 py-3 rounded-xl text-sm font-bold transition-all ${
-                    activeSection === item.id 
-                      ? "bg-primary-600 text-white" 
-                      : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  onClick={() => handleScrollToSection("admissions")}
-                  className="w-full flex items-center justify-center space-x-2 bg-gradient-to-r from-secondary-600 to-primary-600 text-white py-3 rounded-xl text-sm font-bold shadow-lg"
-                >
-                  <span>Admission Portal 2026-27</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
+  if (promptEmailForCompletion) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#030712] text-slate-100 relative p-4 overflow-hidden select-none">
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-950/15 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-indigo-950/20 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="max-w-md w-full p-8 rounded-3xl border border-slate-800/80 bg-[#070b16]/90 backdrop-blur-2xl shadow-2xl relative text-center flex flex-col items-center gap-6"
+        >
+          <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-500 to-transparent opacity-50" />
+
+          <div className="flex flex-col items-center gap-2">
+            <div className="bg-gradient-to-tr from-cyan-500 to-indigo-600 p-3.5 rounded-2xl shadow-lg shadow-cyan-500/10">
+              <Sparkles className="w-6 h-6 text-white" />
             </div>
-          </div>
-        )}
-      </header>
-
-      {/* --- HERO / SHOWCASE VIEW --- */}
-      <section 
-        id="home" 
-        className="min-h-screen pt-36 pb-20 flex flex-col justify-center px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-28"
-      >
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-          
-          {/* Pitch Panel Left */}
-          <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
-            <div className="inline-flex items-center space-x-2 bg-gradient-to-r from-primary-50 to-indigo-50 dark:from-slate-900/40 dark:to-slate-800/40 border border-primary-200/40 dark:border-slate-800/80 px-3.5 py-1.5 rounded-full shadow-sm text-xs font-extrabold text-primary-700 dark:text-blue-400">
-              <Star className="w-4 h-4 text-amber-500 fill-amber-500 shrink-0" />
-              <span>Session 2026-27 Registrations Open</span>
-            </div>
-
-            <h1 className="font-display font-black text-4xl sm:text-5xl lg:text-6xl text-primary-900 dark:text-white leading-tight tracking-tight">
-              Brij Behari Sahai <br className="hidden sm:inline" />
-              <span className="bg-gradient-to-r from-secondary-600 via-indigo-600 to-primary-600 dark:from-teal-400 dark:to-blue-500 bg-clip-text text-transparent">
-                Public Inter College
-              </span>
+            <h1 className="font-display font-black text-2xl text-slate-100 mt-2 tracking-tight">
+              Verify Your Email
             </h1>
-
-            <p className="text-slate-600 dark:text-slate-300 text-sm sm:text-base leading-relaxed max-w-2xl mx-auto lg:mx-0">
-              A premier CBSE-pattern intermediate sanctuary in Shivkuti, Prayagraj. Under the prestigious aegis of BBS Shiksha Samiti, combining academic rigor, computer science coding, smart laboratories, and athletic mentorship.
-            </p>
-
-            <div className="flex flex-col xs:flex-row items-center justify-center lg:justify-start gap-4 pt-2">
-              <button
-                onClick={() => handleScrollToSection("admissions")}
-                className="w-full xs:w-auto bg-gradient-to-r from-secondary-600 to-primary-600 text-white font-bold px-7 py-4 rounded-xl shadow-lg hover:shadow-xl hover:scale-102 active:scale-98 transition-all flex items-center justify-center space-x-2 cursor-pointer"
-              >
-                <span>Register Online Today</span>
-                <ArrowRight className="w-5 h-5 shrink-0" />
-              </button>
-              <button
-                onClick={() => handleScrollToSection("about")}
-                className="w-full xs:w-auto bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold px-7 py-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm transition-all flex items-center justify-center space-x-2 cursor-pointer"
-              >
-                <span>Explore Legacy</span>
-                <Compass className="w-4.5 h-4.5 text-slate-400" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-6 border-t border-slate-200/50 dark:border-slate-800/50">
-              <div className="flex items-center space-x-2 text-left text-slate-700 dark:text-slate-300">
-                <ShieldCheck className="w-5 h-5 text-secondary-600 shrink-0" />
-                <span className="text-xs font-bold leading-tight">CBSE Standard blueprint</span>
-              </div>
-              <div className="flex items-center space-x-2 text-left text-slate-700 dark:text-slate-300">
-                <Cpu className="w-5 h-5 text-indigo-500 shrink-0" />
-                <span className="text-xs font-bold leading-tight">Smart Labs & Robotics</span>
-              </div>
-              <div className="col-span-2 sm:col-span-1 flex items-center space-x-2 text-left text-slate-700 dark:text-slate-300">
-                <Users className="w-5 h-5 text-amber-500 shrink-0" />
-                <span className="text-xs font-bold leading-tight">Expert Mentorship</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Mottos & Crest Graphic Right */}
-          <div className="lg:col-span-5 flex justify-center lg:justify-end">
-            <div className="relative group w-full max-w-sm sm:max-w-md">
-              <div className="absolute inset-0 bg-gradient-to-tr from-secondary-500/10 to-primary-600/10 rounded-3xl filter blur-3xl -z-10 group-hover:scale-105 transition-transform duration-700" />
-
-              <div className="glass-panel bg-white/90 dark:bg-[#0c1221]/95 border border-slate-200/50 dark:border-slate-800/80 p-8 sm:p-10 rounded-3xl shadow-2xl relative text-center flex flex-col items-center">
-                
-                {/* Crest emblem */}
-                <div className="w-24 h-24 rounded-full bg-gradient-to-br from-primary-900 to-indigo-800 dark:from-primary-600 dark:to-indigo-700 flex items-center justify-center p-0.5 shadow-xl relative">
-                  <div className="absolute inset-1 border-2 border-dashed border-white/20 rounded-full animate-spin-slow" />
-                  <GraduationCap className="w-12 h-12 text-white" />
-                </div>
-
-                <h3 className="font-display font-black text-lg text-primary-900 dark:text-white mt-6 tracking-tight">
-                  KNOWLEDGE IS POWER
-                </h3>
-                <p className="text-xs font-mono font-bold text-secondary-600 dark:text-teal-400 mt-1 uppercase tracking-widest">
-                  Our Sacred Motto
-                </p>
-
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-4 leading-relaxed font-medium">
-                  "At BBSPIC, we strive to sculpt academically superior, morally sound, and environmentally conscious global citizens through continuous child guidance."
-                </p>
-
-                <div className="w-full bg-slate-50 dark:bg-slate-800/40 border border-slate-200/20 p-4 rounded-xl mt-6 grid grid-cols-2 gap-2 text-left">
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">AFFILIATION</span>
-                    <span className="text-xs font-extrabold text-primary-950 dark:text-white block mt-0.5">Nursery - XII</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">CAMPUS LOCATION</span>
-                    <span className="text-xs font-extrabold text-primary-950 dark:text-white block mt-0.5">Shivkuti, Prayagraj</span>
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => handleScrollToSection("admissions")}
-                  className="mt-6 flex items-center space-x-1 text-xs text-primary-900 dark:text-blue-400 font-extrabold hover:underline cursor-pointer"
-                >
-                  <span>Request Prospectus Guidelines</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Scroll indicator */}
-        <div className="flex justify-center mt-12 print:hidden">
-          <button 
-            onClick={() => handleScrollToSection("about")}
-            className="flex flex-col items-center text-slate-400 hover:text-primary-900 dark:hover:text-white transition-colors cursor-pointer"
-          >
-            <span className="text-[10px] font-mono tracking-widest uppercase mb-1.5 font-bold">About Us</span>
-            <div className="w-5 h-9 border-2 border-slate-300 dark:border-slate-700 rounded-full flex justify-center p-1">
-              <div className="w-1.5 h-2 bg-secondary-600 dark:bg-teal-400 rounded-full animate-bounce" />
-            </div>
-          </button>
-        </div>
-      </section>
-
-      {/* --- ABOUT US SECTION (TABBED DETAILS & PILLARS) --- */}
-      <section id="about" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
-        
-        {/* About title */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-secondary-600 dark:text-teal-400 text-xs sm:text-sm font-bold tracking-widest uppercase bg-secondary-50 dark:bg-teal-950/40 px-3.5 py-1.5 rounded-full border border-secondary-100 dark:border-teal-900/30 inline-block">
-            Our Foundation
-          </span>
-          <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-primary-900 dark:text-white mt-4 tracking-tight">
-            Nurturing Minds, Shaping Bright Futures
-          </h2>
-          <p className="text-slate-600 dark:text-slate-300 mt-4 leading-relaxed font-medium">
-            Brij Behari Sahai Public Inter College is a standard academic center established in 2004 under the aegis of the BBS Shiksha Samiti, Prayagraj.
-          </p>
-        </div>
-
-        {/* Tab layout split */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* Navigation Tab Panel */}
-          <div className="lg:col-span-7 space-y-6">
-            <div className="flex p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/50 dark:border-slate-700/50">
-              <button
-                onClick={() => setAboutTab("history")}
-                className={`flex-1 py-3 text-xs sm:text-sm font-bold rounded-lg transition-all duration-200 cursor-pointer ${
-                  aboutTab === "history"
-                    ? "bg-white dark:bg-slate-700 text-primary-900 dark:text-white shadow-md"
-                    : "text-slate-600 dark:text-slate-400 hover:text-primary-900 dark:hover:text-white"
-                }`}
-              >
-                Our History
-              </button>
-              <button
-                onClick={() => setAboutTab("manager")}
-                className={`flex-1 py-3 text-xs sm:text-sm font-bold rounded-lg transition-all duration-200 cursor-pointer ${
-                  aboutTab === "manager"
-                    ? "bg-white dark:bg-slate-700 text-primary-900 dark:text-white shadow-md"
-                    : "text-slate-600 dark:text-slate-400 hover:text-primary-900 dark:hover:text-white"
-                }`}
-              >
-                Manager's Desk
-              </button>
-              <button
-                onClick={() => setAboutTab("vision")}
-                className={`flex-1 py-3 text-xs sm:text-sm font-bold rounded-lg transition-all duration-200 cursor-pointer ${
-                  aboutTab === "vision"
-                    ? "bg-white dark:bg-slate-700 text-primary-900 dark:text-white shadow-md"
-                    : "text-slate-600 dark:text-slate-400 hover:text-primary-900 dark:hover:text-white"
-                }`}
-              >
-                Vision & Mission
-              </button>
-            </div>
-
-            {/* Tab content */}
-            <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl shadow-xl border border-slate-200/50 dark:border-slate-800/50 min-h-[350px] flex flex-col justify-between">
-              {aboutTab === "history" && (
-                <div className="space-y-4 animate-fade-in">
-                  <h3 className="font-display font-bold text-xl text-primary-900 dark:text-white">Our Historic Journey Since 2004</h3>
-                  <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed font-medium">
-                    Brij Behari Sahai Public Inter College was established in the loving memory of the distinguished late educationist Brij Behari Sahai. It began as a primary school and has emerged over twenty years into an intermediate college serving over 1500 students.
-                  </p>
-                  <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed font-medium">
-                    Located in the serene area of Shivkuti, Prayagraj, our wings support both physical sport coaching, modern computational science coding, smartboards, and intensive board preparation mock tests.
-                  </p>
-                  <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-200/40 dark:border-slate-800/50 text-slate-700 dark:text-slate-300">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle2 className="w-4.5 h-4.5 text-secondary-600 shrink-0" />
-                      <span className="text-xs font-semibold">CBSE Affiliated Wings</span>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle2 className="w-4.5 h-4.5 text-secondary-600 shrink-0" />
-                      <span className="text-xs font-semibold">20+ Years Legacy</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {aboutTab === "manager" && (
-                <div className="space-y-4 animate-fade-in">
-                  <div className="flex items-start space-x-3">
-                    <Quote className="w-8 h-8 text-secondary-600 shrink-0 transform rotate-180 opacity-35" />
-                    <div>
-                      <h3 className="font-display font-bold text-xl text-primary-900 dark:text-white">From the Manager's Desk</h3>
-                      <p className="text-xs text-secondary-600 dark:text-teal-400 font-mono font-bold">Dr. Sushil Sinha (Manager, BBS Shiksha Samiti)</p>
-                    </div>
-                  </div>
-                  <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed italic font-medium">
-                    "At BBSPIC, we believe education is not the loading of memory facts, but the ignition of inner child curiosity. We prepare children to face board milestones, olympiads, and civil entrance parameters with complete confidence and humility."
-                  </p>
-                  <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed font-medium">
-                    Our focus on advanced laboratory setups and integrated computer science tools guarantees that child minds are fully prepared for academic and technological careers.
-                  </p>
-                </div>
-              )}
-
-              {aboutTab === "vision" && (
-                <div className="space-y-4 animate-fade-in">
-                  <h3 className="font-display font-bold text-xl text-primary-900 dark:text-white">Our Vision & Daily Mission</h3>
-                  <div className="space-y-4">
-                    <div className="bg-primary-50/50 dark:bg-slate-800/40 p-4 rounded-xl border-l-4 border-primary-600">
-                      <h4 className="font-bold text-xs sm:text-sm text-primary-900 dark:text-white">The Ultimate Vision</h4>
-                      <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm mt-1 leading-relaxed">
-                        To build global benchmarks of secondary education where creative freedom and strict scientific intelligence unite, empowering tomorrow's youth to lead with empathy.
-                      </p>
-                    </div>
-                    <div className="bg-secondary-50/50 dark:bg-slate-800/40 p-4 rounded-xl border-l-4 border-secondary-600">
-                      <h4 className="font-bold text-xs sm:text-sm text-secondary-700 dark:text-teal-400">Our Shared Mission</h4>
-                      <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm mt-1 leading-relaxed">
-                        To maintain highly integrated systems that support individual children's learning speed, optimize annual scoring statistics, and instill high character values.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Core Stat Bento Pillars Right */}
-          <div className="lg:col-span-5 grid grid-cols-2 gap-4">
-            {[
-              { val: "1500+", desc: "Active Students", color: "text-primary-600 dark:text-blue-400" },
-              { val: "55+", desc: "Expert Teachers", color: "text-secondary-600 dark:text-teal-400" },
-              { val: "20+", desc: "Years of Legacy", color: "text-amber-500" },
-              { val: "100%", desc: "Board Pass Rate", color: "text-indigo-500" }
-            ].map((stat, sidx) => (
-              <div key={sidx} className="glass-panel bg-white/90 dark:bg-[#0c1221]/95 p-6 rounded-2xl shadow-md border border-slate-200/50 dark:border-slate-800/60 text-center flex flex-col justify-center items-center h-40">
-                <span className={`text-3xl sm:text-4xl font-display font-black ${stat.color}`}>{stat.val}</span>
-                <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 mt-2">{stat.desc}</span>
-              </div>
-            ))}
-          </div>
-
-        </div>
-
-        {/* Four values footer */}
-        <div className="mt-16 border-t border-slate-200/50 dark:border-slate-800/50 pt-16">
-          <h3 className="font-display font-extrabold text-2xl text-primary-900 dark:text-white text-center mb-10">
-            Four Pillars of BBSPIC Education
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[
-              { icon: <Award className="w-5 h-5 text-amber-500" />, title: "Academic Rigor", desc: "Consistently scoring top positions in state boards and national competitive olympiads." },
-              { icon: <BookOpen className="w-5 h-5 text-primary-600" />, title: "Holistic Course", desc: "Balancing standard core science, computer logic, commerce matrices, and arts." },
-              { icon: <Users className="w-5 h-5 text-indigo-500" />, title: "Character Ethics", desc: "Cultivating respect, mutual support, social discipline, and deep community leadership." },
-              { icon: <Cpu className="w-5 h-5 text-teal-600" />, title: "Smart Technology", desc: "Encouraging scientific creativity with interactive smart classes and coding modules." }
-            ].map((pillar, pidx) => (
-              <div key={pidx} className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 rounded-2xl border border-slate-200/40 dark:border-slate-800/50 hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
-                <div className="bg-slate-100 dark:bg-slate-800 w-11 h-11 rounded-xl flex items-center justify-center border border-slate-200/40 dark:border-slate-700 shadow-sm">
-                  {pillar.icon}
-                </div>
-                <h4 className="font-display font-extrabold text-base text-primary-900 dark:text-white mt-4">{pillar.title}</h4>
-                <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-2 leading-relaxed font-medium">{pillar.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* --- ACADEMICS COMPONENT (STAGES & STREAM EXPLORER) --- */}
-      <section id="academics" className="py-24 bg-slate-100/40 dark:bg-slate-900/30 border-y border-slate-200/50 dark:border-slate-800/50 scroll-mt-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-16">
-            <span className="text-secondary-600 dark:text-teal-400 text-xs sm:text-sm font-bold tracking-widest uppercase bg-secondary-50 dark:bg-teal-950/40 px-3.5 py-1.5 rounded-full border border-secondary-100 dark:border-teal-900/30 inline-block">
-              Academics
-            </span>
-            <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-primary-900 dark:text-white mt-4 tracking-tight">
-              Academic Wings & Specialized Streams
-            </h2>
-            <p className="text-slate-600 dark:text-slate-300 mt-4 leading-relaxed font-medium">
-              We offer structured curriculum channels designed to guide student development from toddler stages up to intermediate career combinations.
+            <p className="text-[11px] font-bold text-cyan-400 font-mono tracking-widest uppercase">
+              Security Link Verification
             </p>
           </div>
 
-          {/* Academic Wings */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-16">
-            {[
-              {
-                title: "Primary Wing (Nursery - V)",
-                focus: "Play-based sensory learning, fundamental vocabulary, arithmetic habits, and creative arts.",
-                features: ["Interactive story groups", "Fun sensory classrooms", "Language vocabulary drills"]
-              },
-              {
-                title: "Middle Wings (VI - VIII)",
-                focus: "Deep training in computer algorithms, basic science experiments, Sanskrit elective fields, and civic basics.",
-                features: ["Scratch coding modules", "Sanskrit & grammar wings", "Weekly maths challenges"]
-              },
-              {
-                title: "High School (IX - X)",
-                focus: "Syllabus models focusing on standard secondary boards preparation, physics-chemistry-biology lab practice.",
-                features: ["Mock boards examination drills", "Sufficient laboratory practice", "Smart visual assemblies"]
-              },
-              {
-                title: "Senior Secondary (XI - XII)",
-                focus: "Advanced stream choices focusing on elite national-level professional entrance preparation (PCM/PCB/Commerce/Arts).",
-                features: ["IIT-JEE / NEET guidelines", "Special corporate webinars", "Counselor career pathways"]
-              }
-            ].map((wing, widx) => (
-              <div key={widx} className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-md">
-                <h3 className="font-display font-extrabold text-lg text-primary-900 dark:text-white flex items-center space-x-2">
-                  <span className="w-2 h-2 bg-primary-600 rounded-full" />
-                  <span>{wing.title}</span>
-                </h3>
-                <p className="text-slate-600 dark:text-slate-400 text-xs sm:text-sm mt-3 leading-relaxed font-medium">
-                  {wing.focus}
-                </p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {wing.features.map((feat, fidx) => (
-                    <span key={fidx} className="text-[10px] sm:text-xs font-bold px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/40 dark:border-slate-700/60">
-                      {feat}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Dynamic Streams Explorer */}
-          <div className="border-t border-slate-200/50 dark:border-slate-800/50 pt-16">
-            <div className="text-center max-w-2xl mx-auto mb-10">
-              <h3 className="font-display font-extrabold text-xl sm:text-2xl text-primary-900 dark:text-white">Intermediate Stream Explorer (Class XI - XII)</h3>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-2">Select a stream card to review subjects, core combinations, and futuristic career channels.</p>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-              {/* Left Selector List */}
-              <div className="lg:col-span-4 flex flex-col space-y-3">
-                {streams.map((stream, idx) => {
-                  const isSelected = activeStream === idx;
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() => setActiveStream(idx)}
-                      className={`w-full text-left p-4 rounded-xl border font-display font-extrabold transition-all duration-300 flex items-center justify-between cursor-pointer ${
-                        isSelected 
-                          ? "bg-primary-900 dark:bg-primary-600 border-primary-900 dark:border-primary-600 text-white shadow-xl scale-[1.02]"
-                          : "bg-white dark:bg-slate-800/80 border-slate-200/60 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100/50 dark:hover:bg-slate-700/40"
-                      }`}
-                    >
-                      <span className="text-xs sm:text-sm">{stream.name}</span>
-                      <Compass className={`w-4 h-4 transition-transform duration-500 ${isSelected ? "rotate-45" : "text-slate-400"}`} />
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Right Detail Box */}
-              <div className="lg:col-span-8">
-                <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-xl h-full flex flex-col justify-between">
-                  <div>
-                    <h4 className="text-lg font-display font-extrabold text-primary-900 dark:text-white flex items-center space-x-2">
-                      <Award className="w-5 h-5 text-amber-500" />
-                      <span>{streams[activeStream].name} Program Specifications</span>
-                    </h4>
-                    <p className="text-slate-600 dark:text-slate-400 text-xs sm:text-sm mt-3 leading-relaxed font-medium">
-                      {streams[activeStream].description}
-                    </p>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-6">
-                      <div className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200/20">
-                        <span className="text-primary-700 dark:text-blue-400 text-[10px] font-bold uppercase tracking-wider block mb-2.5">
-                          Syllabus Subjects
-                        </span>
-                        <ul className="space-y-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
-                          {streams[activeStream].subjects.map((sub, sidx) => (
-                            <li key={sidx} className="flex items-center space-x-2">
-                              <span className="w-1.5 h-1.5 bg-secondary-600 rounded-full shrink-0" />
-                              <span>{sub}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <div className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200/20">
-                        <span className="text-secondary-700 dark:text-teal-400 text-[10px] font-bold uppercase tracking-wider block mb-2.5">
-                          Career Targets
-                        </span>
-                        <ul className="space-y-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
-                          {streams[activeStream].careers.map((car, cidx) => (
-                            <li key={cidx} className="flex items-center space-x-2">
-                              <Compass className="w-3.5 h-3.5 text-secondary-600" />
-                              <span>{car}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-6 pt-4 border-t border-slate-200/50 dark:border-slate-800/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <span className="text-[10px] text-slate-500 font-mono">* Board eligibility: requires minimum 60%+ in standard class X boards.</span>
-                    <button onClick={() => handleScrollToSection("admissions")} className="text-xs font-bold text-primary-700 dark:text-blue-400 hover:underline text-left">
-                      Check fee requirements →
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </section>
-
-      {/* --- FACILITIES SECTION (CAMPUS INFRASTRUCTURE SHIFT) --- */}
-      <section id="facilities" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
-        
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-secondary-600 dark:text-teal-400 text-xs sm:text-sm font-bold tracking-widest uppercase bg-secondary-50 dark:bg-teal-950/40 px-3.5 py-1.5 rounded-full border border-secondary-100 dark:border-teal-900/30 inline-block">
-            Campus Infrastructure
-          </span>
-          <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-primary-900 dark:text-white mt-4 tracking-tight">
-            Elite Academic Infrastructure & Facilities
-          </h2>
-          <p className="text-slate-600 dark:text-slate-300 mt-4 leading-relaxed font-medium">
-            Our campus blocks in Shivkuti, Prayagraj, provide safe, state-of-the-art platforms designed to spark academic growth and physical conditioning.
+          <p className="text-xs text-slate-400 max-w-[280px] leading-relaxed">
+            Please enter the email address where the secure login link was sent to complete your sign-in.
           </p>
-        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left vertical facility navigation list */}
-          <div className="lg:col-span-4 grid grid-cols-2 lg:grid-cols-1 gap-3">
-            {facilitiesList.map(fac => {
-              const isActive = fac.id === activeFacility;
-              return (
-                <button
-                  key={fac.id}
-                  onClick={() => setActiveFacility(fac.id)}
-                  className={`flex items-center space-x-3 p-4 rounded-xl border text-left font-display font-extrabold transition-all duration-300 cursor-pointer ${
-                    isActive
-                      ? "bg-primary-900 dark:bg-primary-600 border-primary-900 dark:border-primary-600 text-white shadow-lg scale-102"
-                      : "bg-white dark:bg-slate-800/80 border-slate-200/50 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100/50 dark:hover:bg-slate-700/40"
-                  }`}
-                >
-                  <div className={`p-2 rounded-lg shrink-0 ${isActive ? "bg-white/10 text-white" : "bg-primary-50 dark:bg-slate-700 text-primary-600 dark:text-blue-400"}`}>
-                    {fac.icon}
-                  </div>
-                  <span className="text-xs sm:text-sm">{fac.title}</span>
-                </button>
-              );
-            })}
-          </div>
+          <form onSubmit={handleCompleteEmailLinkSignIn} className="w-full space-y-4">
+            <div className="space-y-1.5 text-left">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Email Address
+              </label>
+              <input
+                type="email"
+                value={completionEmail}
+                onChange={(e) => setCompletionEmail(e.target.value)}
+                placeholder="you@domain.com"
+                required
+                className="w-full py-3 px-4 rounded-xl bg-[#0b0f1a] border border-slate-800/80 text-slate-200 text-xs placeholder-slate-600 outline-none focus:border-cyan-500/40 transition-all font-mono"
+              />
+            </div>
 
-          {/* Right Detailed Showcase Box */}
-          <div className="lg:col-span-8">
-            <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-2xl min-h-[400px] flex flex-col justify-between">
-              <div>
-                <div className="flex items-center space-x-4 mb-6">
-                  <div className="bg-gradient-to-br from-primary-600 to-secondary-600 text-white p-4 rounded-xl shadow-md">
-                    {selectedFacility.icon}
-                  </div>
-                  <div>
-                    <h3 className="font-display font-black text-xl sm:text-2xl text-primary-900 dark:text-white">
-                      {selectedFacility.title}
-                    </h3>
-                    <p className="text-[10px] font-mono font-bold text-secondary-600 dark:text-teal-400 uppercase tracking-widest mt-0.5">
-                      BBSPIC Campus Asset
-                    </p>
-                  </div>
-                </div>
-
-                <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm leading-relaxed mb-6 font-medium">
-                  {selectedFacility.description}
-                </p>
-
-                <div className="space-y-3">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-widest block">Details & Blueprints</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {selectedFacility.details.map((det, index) => (
-                      <div key={index} className="flex items-start space-x-2.5 bg-slate-50 dark:bg-slate-900/40 p-3 rounded-xl border border-slate-200/20">
-                        <CheckCircle2 className="w-4.5 h-4.5 text-secondary-600 shrink-0 mt-0.5" />
-                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 leading-normal">{det}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            {authError && (
+              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold text-center font-mono">
+                {authError}
               </div>
+            )}
 
-              <div className="mt-8 pt-4 border-t border-slate-200/50 dark:border-slate-800/50 flex items-center justify-between text-slate-400 text-[10px] font-mono">
-                <span>* Supervised physical activity protocols</span>
-                <span>BBSPIC CAMPUS CONTROL</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-      </section>
-
-      {/* --- ADMISSIONS PORTAL (ROADMAP, ESTIMATOR & REGISTRATION FORM) --- */}
-      <section id="admissions" className="py-24 bg-slate-100/40 dark:bg-slate-900/30 border-y border-slate-200/50 dark:border-slate-800/50 scroll-mt-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-16">
-            <span className="text-secondary-600 dark:text-teal-400 text-xs sm:text-sm font-bold tracking-widest uppercase bg-secondary-50 dark:bg-teal-950/40 px-3.5 py-1.5 rounded-full border border-secondary-100 dark:border-teal-900/30 inline-block">
-              Admissions Open 2026-27
-            </span>
-            <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-primary-900 dark:text-white mt-4 tracking-tight">
-              Seamless Digital Admission Portal
-            </h2>
-            <p className="text-slate-600 dark:text-slate-300 mt-4 leading-relaxed font-medium">
-              Submit formal inquiries, calculate annual fee breakdowns with school transport modules, and print admission vouchers.
-            </p>
-          </div>
-
-          {/* Admission roadmap timeline */}
-          <div className="mb-20">
-            <h3 className="font-display font-extrabold text-lg sm:text-xl text-primary-900 dark:text-white text-center mb-10">4 Steps to Join Brij Behari Sahai Public Inter College</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 relative">
-              <div className="absolute top-1/2 left-0 right-0 h-0.5 bg-slate-200 dark:bg-slate-800 -z-10 hidden lg:block" />
-              {[
-                { id: 1, icon: <ClipboardList className="w-7 h-7 text-secondary-600" />, title: "Online Inquiry", desc: "Fill our digital catalog form to generate your counseling receipt ticket." },
-                { id: 2, icon: <FileText className="w-7 h-7 text-indigo-500" />, title: "File Verification", desc: "Academic supervisors verify previous grade sheets & reports." },
-                { id: 3, icon: <Award className="w-7 h-7 text-amber-500" />, title: "Friendly Aptitude Test", desc: "Seniors (VI+) undergo a basic test in maths, English, & general science." },
-                { id: 4, icon: <CheckCircle2 className="w-7 h-7 text-teal-500" />, title: "Final Enrollment", desc: "Deposit admission fees, collect syllabus manuals, calendar and ID cards." }
-              ].map((step) => (
-                <div key={step.id} className="bg-white dark:bg-[#0c1221] p-5 rounded-2xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm flex flex-col items-center text-center relative">
-                  <div className="bg-primary-900 text-white text-xs w-8 h-8 rounded-full flex items-center justify-center font-bold absolute -top-4 shadow-lg shadow-blue-500/10">
-                    {step.id}
-                  </div>
-                  <div className="mt-2 mb-3 bg-slate-50 dark:bg-slate-800 p-2.5 rounded-xl border border-slate-200/20">
-                    {step.icon}
-                  </div>
-                  <h4 className="font-display font-bold text-sm text-primary-900 dark:text-white">{step.title}</h4>
-                  <p className="text-slate-500 dark:text-slate-400 text-xs mt-1.5 leading-relaxed font-medium">{step.desc}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Interactive Fee Calculator + Form Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            
-            {/* Fee Estimator Left */}
-            <div className="lg:col-span-5 space-y-6">
-              <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-xl">
-                <div className="flex items-center space-x-3 mb-6">
-                  <div className="bg-teal-100 dark:bg-teal-950/50 p-2.5 rounded-lg text-teal-600 dark:text-teal-400">
-                    <Calculator className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-display font-extrabold text-base sm:text-lg text-primary-900 dark:text-white">
-                    Interactive Tuition Fee Estimator
-                  </h3>
-                </div>
-
-                <div className="space-y-4">
-                  {/* Select Grade Category */}
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-1.5">Select Student Grade Class</label>
-                    <select
-                      value={calcClassIdx}
-                      onChange={(e) => setCalcClassIdx(parseInt(e.target.value))}
-                      className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none cursor-pointer"
-                    >
-                      {classFees.map((fee, idx) => (
-                        <option key={idx} value={idx}>{fee.className}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Optional Bus Selection */}
-                  <div className="p-4 bg-slate-50 dark:bg-slate-900/40 rounded-xl border border-slate-200/20 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <input
-                          type="checkbox"
-                          id="optTransit"
-                          checked={optTransit}
-                          onChange={(e) => setOptTransit(e.target.checked)}
-                          className="w-4.5 h-4.5 rounded text-teal-600 focus:ring-teal-500 accent-teal-600 cursor-pointer"
-                        />
-                        <label htmlFor="optTransit" className="text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">Add GPS Bus Services</label>
-                      </div>
-                      {optTransit && (
-                        <span className="text-[11px] font-mono font-bold text-teal-600 dark:text-teal-400">
-                          +₹{transitDistance === "short" ? 850 : transitDistance === "medium" ? 1300 : 1800}/mo
-                        </span>
-                      )}
-                    </div>
-
-                    {optTransit && (
-                      <div className="pt-2 border-t border-slate-200/50 dark:border-slate-800/40">
-                        <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Distance Radius</span>
-                        <div className="grid grid-cols-3 gap-2">
-                          {[
-                            { key: "short", label: "< 3 KM" },
-                            { key: "medium", label: "3 - 7 KM" },
-                            { key: "long", label: "> 7 KM" }
-                          ].map(dist => (
-                            <button
-                              key={dist.key}
-                              type="button"
-                              onClick={() => setTransitDistance(dist.key)}
-                              className={`py-1.5 px-1.5 text-[10px] font-extrabold rounded-md border transition-all cursor-pointer ${
-                                transitDistance === dist.key 
-                                  ? "bg-teal-600 border-teal-600 text-white" 
-                                  : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                              }`}
-                            >
-                              {dist.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Calculations invoice */}
-                  <div className="pt-3 border-t border-slate-200/40 dark:border-slate-800/40 space-y-2 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                    <div className="flex justify-between">
-                      <span>One-time Admission:</span>
-                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">₹{currentFeeModel.admissionFee}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Monthly Tuition Fee:</span>
-                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">₹{currentFeeModel.monthlyTuition}/mo</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Standard Term Exam Fee:</span>
-                      <span className="font-mono font-bold text-slate-800 dark:text-slate-200">₹{currentFeeModel.examFeePerTerm}</span>
-                    </div>
-                    {currentFeeModel.labFeeAnnually && (
-                      <div className="flex justify-between">
-                        <span>Science Practical Lab Fee (Annual):</span>
-                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200">₹{currentFeeModel.labFeeAnnually}</span>
-                      </div>
-                    )}
-
-                    <div className="bg-gradient-to-br from-teal-500/10 to-primary-600/10 dark:from-teal-950/40 dark:to-blue-950/40 p-4 rounded-xl border border-teal-500/20 space-y-2 mt-3">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="font-bold text-slate-600 dark:text-slate-300">Total Admission Startup Fee:</span>
-                        <span className="font-mono font-extrabold text-slate-900 dark:text-white">₹{startupTotal}</span>
-                      </div>
-                      <div className="flex justify-between items-center border-t border-teal-500/15 pt-2">
-                        <div>
-                          <span className="text-xs font-bold text-primary-900 dark:text-teal-400 block leading-tight">Quarterly Term Fee Estimate:</span>
-                          <span className="text-[9px] text-slate-400 leading-none block mt-0.5">(Exam + Lab part + Tuition + Transit)</span>
-                        </div>
-                        <span className="text-base sm:text-lg font-mono font-black text-secondary-600 dark:text-teal-400">₹{totalQuarterly}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-[9px] text-slate-400 dark:text-slate-500 italic text-center font-medium">
-                    * Values represent realistic computations. Official detailed quotes are delivered during offline verification at school campus.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Registration Form / Receipt Ticket Right */}
-            <div className="lg:col-span-7">
-              {generatedReceipt ? (
-                /* Interactive Receipt Ticket Output */
-                <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl border-2 border-secondary-600/30 dark:border-teal-500/20 shadow-2xl space-y-6 relative overflow-hidden animate-fade-in print:p-0 print:border-none print:shadow-none">
-                  <div className="absolute top-0 right-0 bg-gradient-to-l from-teal-500 to-primary-600 text-white text-[9px] font-bold py-1 px-8 transform rotate-45 translate-x-8 translate-y-3 uppercase tracking-wider print:hidden">
-                    Voucher File
-                  </div>
-
-                  <div className="text-center pb-4 border-b border-slate-200 dark:border-slate-800">
-                    <div className="bg-teal-100 dark:bg-teal-950 text-teal-600 dark:text-teal-400 w-11 h-11 rounded-full flex items-center justify-center mx-auto mb-2 shadow">
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                    <h3 className="font-display font-extrabold text-lg sm:text-xl text-primary-900 dark:text-white leading-none">Registration Voucher Confirmed</h3>
-                    <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-widest font-mono">BBSPIC Admission Bureau 2026-27</p>
-                  </div>
-
-                  {/* Physical voucher mimic */}
-                  <div className="bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 p-5 rounded-xl font-mono text-xs text-slate-700 dark:text-slate-300 space-y-3">
-                    <div className="flex justify-between font-bold text-slate-900 dark:text-white border-b border-dashed border-slate-300 dark:border-slate-700 pb-2">
-                      <span>COUNSELING TICKET</span>
-                      <span className="text-secondary-600 dark:text-teal-400">{generatedReceipt.receiptNo}</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-                      <div>
-                        <span className="text-[9px] text-slate-400 block uppercase">STUDENT FULL NAME</span>
-                        <span className="font-bold text-slate-900 dark:text-slate-200 uppercase text-xs">{generatedReceipt.fullName}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 block uppercase">FATHER / GUARDIAN</span>
-                        <span className="font-bold text-slate-900 dark:text-slate-200 uppercase text-xs">{generatedReceipt.parentName}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 block uppercase">TARGET GRADE CLASS</span>
-                        <span className="font-bold text-slate-900 dark:text-slate-200 text-xs">{generatedReceipt.classApplied}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 block uppercase">CONTACT MOBILE</span>
-                        <span className="font-bold text-slate-900 dark:text-slate-200 text-xs">{generatedReceipt.phone}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 block uppercase">EMAIL ID</span>
-                        <span className="font-bold text-slate-900 dark:text-slate-200 text-xs truncate block">{generatedReceipt.email || "N/A"}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 block uppercase">REGISTRATION DATE</span>
-                        <span className="font-bold text-slate-900 dark:text-slate-200 text-xs">{generatedReceipt.date}</span>
-                      </div>
-                    </div>
-
-                    {generatedReceipt.previousSchool && (
-                      <div className="pt-2 border-t border-slate-200/40 dark:border-slate-800/40">
-                        <span className="text-[9px] text-slate-400 block uppercase">PREVIOUS SCHOOL ACADEMICS</span>
-                        <span className="font-bold text-slate-800 dark:text-slate-200 text-xs">{generatedReceipt.previousSchool}</span>
-                      </div>
-                    )}
-
-                    {generatedReceipt.notes && (
-                      <div className="pt-2">
-                        <span className="text-[9px] text-slate-400 block uppercase">SPECIAL REQUEST DETAILS</span>
-                        <span className="text-slate-600 dark:text-slate-400 italic text-xs leading-relaxed block">{generatedReceipt.notes}</span>
-                      </div>
-                    )}
-
-                    <div className="pt-3 border-t border-dashed border-slate-300 dark:border-slate-700 text-[9px] text-slate-400 text-center leading-normal">
-                      * Bring a printed copy of this confirmation voucher to the admissions office at Shivkuti, Prayagraj.<br/>
-                      Our counseling representative will contact you via {generatedReceipt.phone} inside 24 business hours.
-                    </div>
-                  </div>
-
-                  {/* Print and new registration */}
-                  <div className="flex flex-col sm:flex-row gap-3 pt-2 print:hidden">
-                    <button
-                      onClick={() => window.print()}
-                      className="flex-1 bg-primary-900 hover:bg-primary-950 text-white font-bold py-3.5 rounded-xl shadow-md text-xs sm:text-sm flex items-center justify-center space-x-2 cursor-pointer"
-                    >
-                      <Printer className="w-4.5 h-4.5" />
-                      <span>Print Confirmation Receipt</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        localStorage.removeItem("bbspic_receipt_store");
-                        setGeneratedReceipt(null);
-                        setFormData({ fullName: "", parentName: "", email: "", phone: "", classApplied: "Class I - V", previousSchool: "", notes: "" });
-                      }}
-                      className="flex-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-bold py-3.5 rounded-xl text-xs sm:text-sm cursor-pointer"
-                    >
-                      <span>Register Another Child</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                /* Inquiry Registration Form */
-                <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-xl space-y-6">
-                  <div>
-                    <h3 className="font-display font-extrabold text-lg sm:text-xl text-primary-900 dark:text-white">Digital Admissions Inquiry Form</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Submit the formal student specifications below to schedule admissions evaluation meets.</p>
-                  </div>
-
-                  <form onSubmit={handleFormSubmit} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Name */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Student Full Name *</label>
-                        <div className="relative">
-                          <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <input
-                            type="text"
-                            required
-                            name="fullName"
-                            value={formData.fullName}
-                            onChange={handleFormChange}
-                            placeholder="e.g. Priyansh Pathak"
-                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Parent Name */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Parent / Guardian Name *</label>
-                        <div className="relative">
-                          <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <input
-                            type="text"
-                            required
-                            name="parentName"
-                            value={formData.parentName}
-                            onChange={handleFormChange}
-                            placeholder="e.g. Dr. Satya Prakash Pathak"
-                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Contact Phone */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Contact Mobile Phone *</label>
-                        <div className="relative">
-                          <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <input
-                            type="tel"
-                            required
-                            name="phone"
-                            value={formData.phone}
-                            onChange={handleFormChange}
-                            placeholder="10-digit primary mobile"
-                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Contact Email */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Parent Email ID</label>
-                        <div className="relative">
-                          <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <input
-                            type="email"
-                            name="email"
-                            value={formData.email}
-                            onChange={handleFormChange}
-                            placeholder="parent@example.com"
-                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Grade */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Target Admission Grade *</label>
-                        <div className="relative">
-                          <GraduationCap className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <select
-                            name="classApplied"
-                            value={formData.classApplied}
-                            onChange={handleFormChange}
-                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none cursor-pointer"
-                          >
-                            {classFees.map((fee, idx) => (
-                              <option key={idx} value={fee.className}>{fee.className}</option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Prev School */}
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Previous School & Location</label>
-                        <div className="relative">
-                          <BookOpen className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <input
-                            type="text"
-                            name="previousSchool"
-                            value={formData.previousSchool}
-                            onChange={handleFormChange}
-                            placeholder="e.g. Bishop Johnson School Prayagraj"
-                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Remarks */}
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Special Academic / Transportation Needs</label>
-                      <textarea
-                        name="notes"
-                        rows={3}
-                        value={formData.notes}
-                        onChange={handleFormChange}
-                        placeholder="Specify if interested in specialized olympiads preparation, science exhibitions, or transport requirements."
-                        className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none resize-none"
-                      />
-                    </div>
-
-                    {/* Submit */}
-                    <button
-                      type="submit"
-                      disabled={isFiling}
-                      className="w-full flex items-center justify-center space-x-2 bg-gradient-to-r from-primary-900 to-indigo-800 hover:from-primary-950 hover:to-indigo-900 text-white font-bold py-3.5 rounded-xl shadow-xl shadow-blue-900/10 hover:shadow-blue-900/20 active:scale-99 transition-all cursor-pointer"
-                    >
-                      {isFiling ? (
-                        <span className="flex items-center space-x-2">
-                          <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          <span>Filing Inquiry...</span>
-                        </span>
-                      ) : (
-                        <>
-                          <Landmark className="w-4.5 h-4.5" />
-                          <span>Register & Generate Voucher</span>
-                        </>
-                      )}
-                    </button>
-                  </form>
-                </div>
-              )}
-            </div>
-
-          </div>
-
-        </div>
-      </section>
-
-      {/* --- PHOTO GALLERY SECTION (FILTERS & DYNAMIC LIGHTBOX) --- */}
-      <section id="gallery" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
-        
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-secondary-600 dark:text-teal-400 text-xs sm:text-sm font-bold tracking-widest uppercase bg-secondary-50 dark:bg-teal-950/40 px-3.5 py-1.5 rounded-full border border-secondary-100 dark:border-teal-900/30 inline-block">
-            Media Center
-          </span>
-          <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-primary-900 dark:text-white mt-4 tracking-tight">
-            Snapshots of BBSPIC Excellence
-          </h2>
-          <p className="text-slate-600 dark:text-slate-300 mt-4 leading-relaxed font-medium">
-            Browse our recent educational highlights, physics/biology labs, cultural day theater acts, and athletic competitions.
-          </p>
-        </div>
-
-        {/* Gallery category tabs */}
-        <div className="flex flex-wrap justify-center gap-2 mb-10">
-          {[
-            { key: "all", label: "All Photos" },
-            { key: "campus", label: "Campus & Classes" },
-            { key: "labs", label: "Science & AI Labs" },
-            { key: "sports", label: "Sports Meet" },
-            { key: "cultural", label: "Cultural Events" }
-          ].map(btn => (
             <button
-              key={btn.key}
+              type="submit"
+              disabled={authSubmitting}
+              className="w-full py-3 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 hover:scale-[1.01] active:scale-95 text-white font-extrabold text-xs cursor-pointer shadow-lg shadow-cyan-600/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              {authSubmitting ? (
+                <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <LogIn className="w-4 h-4" />
+              )}
+              <span>Verify & Sign In</span>
+            </button>
+          </form>
+
+          <button
+            onClick={() => {
+              setPromptEmailForCompletion(false);
+              setAuthError("");
+              window.history.replaceState({}, document.title, window.location.pathname);
+            }}
+            className="text-xs font-bold text-slate-500 hover:text-slate-400 transition-colors cursor-pointer"
+          >
+            Cancel and Return
+          </button>
+        </motion.div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#030712] text-slate-100 relative p-4 overflow-hidden select-none">
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-950/15 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-indigo-950/20 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="max-w-md w-full p-8 rounded-3xl border border-slate-800/80 bg-[#070b16]/90 backdrop-blur-2xl shadow-2xl relative text-center flex flex-col items-center gap-6"
+        >
+          {/* Decorative Top Glow */}
+          <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-500 to-transparent opacity-50" />
+
+          {/* Logo / Title */}
+          <div className="flex flex-col items-center gap-2">
+            <div className="bg-gradient-to-tr from-cyan-500 to-indigo-600 p-3.5 rounded-2xl shadow-lg shadow-cyan-500/10">
+              <Sparkles className="w-6 h-6 text-white" />
+            </div>
+            <h1 className="font-display font-black text-2xl text-slate-100 mt-2 tracking-tight">
+              Indus AI Hub
+            </h1>
+            <p className="text-[11px] font-bold text-cyan-400 font-mono tracking-widest uppercase">
+              V1.02 Secure Terminal
+            </p>
+          </div>
+
+          {/* Auth Tab Selector */}
+          <div className="flex w-full bg-[#0b0f1a] p-1 rounded-xl border border-slate-800/60">
+            <button
+              type="button"
               onClick={() => {
-                setGalleryFilter(btn.key as any);
-                setLightboxIdx(null);
+                setAuthMode("passwordless");
+                setAuthError("");
+                setMagicLinkSent(false);
               }}
-              className={`px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 cursor-pointer ${
-                galleryFilter === btn.key
-                  ? "bg-primary-900 dark:bg-primary-600 text-white shadow-md scale-102"
-                  : "bg-white dark:bg-slate-800/80 border border-slate-200/50 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100/50 dark:hover:bg-slate-700/40"
+              className={`flex-1 py-1.5 rounded-lg text-[10px] uppercase tracking-wider font-extrabold transition-all cursor-pointer ${
+                authMode === "passwordless"
+                  ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white shadow"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              {btn.label}
+              Password-less
             </button>
-          ))}
-        </div>
-
-        {/* Media Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredGallery.map((item, idx) => (
-            <div
-              key={item.id}
-              onClick={() => setLightboxIdx(idx)}
-              className="group relative h-64 overflow-hidden rounded-2xl border border-slate-200/50 dark:border-slate-800 shadow-md cursor-pointer hover:shadow-xl transition-all duration-300 bg-slate-100 dark:bg-slate-850"
-            >
-              <img
-                src={item.imageUrl}
-                alt={item.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-108"
-              />
-
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-5">
-                <span className="text-[10px] font-mono text-teal-400 uppercase tracking-widest block mb-1">{item.category}</span>
-                <h4 className="font-display font-bold text-sm text-white leading-tight">{item.title}</h4>
-                <p className="text-slate-300 text-[11px] mt-1 line-clamp-2 leading-snug font-medium">{item.description}</p>
-                <div className="mt-3 flex items-center space-x-1.5 text-xs text-white font-bold">
-                  <Eye className="w-4 h-4 text-teal-400" />
-                  <span>Expand Visual</span>
-                </div>
-              </div>
-
-              <div className="absolute top-4 right-4 bg-white/20 backdrop-blur-md p-2 rounded-lg opacity-100 group-hover:opacity-0 transition-opacity duration-300 text-white border border-white/10">
-                <ZoomIn className="w-4 h-4" />
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Lightbox popups */}
-        {lightboxIdx !== null && filteredGallery[lightboxIdx] && (
-          <div 
-            className="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 sm:p-6"
-            onClick={() => setLightboxIdx(null)}
-          >
             <button
-              onClick={() => setLightboxIdx(null)}
-              className="absolute top-6 right-6 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/10 cursor-pointer"
-              aria-label="Close Lightbox"
+              type="button"
+              onClick={() => {
+                setAuthMode("login");
+                setAuthError("");
+              }}
+              className={`flex-1 py-1.5 rounded-lg text-[10px] uppercase tracking-wider font-extrabold transition-all cursor-pointer ${
+                authMode === "login"
+                  ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white shadow"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
             >
-              <X className="w-6 h-6" />
+              Sign In
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode("signup");
+                setAuthError("");
+              }}
+              className={`flex-1 py-1.5 rounded-lg text-[10px] uppercase tracking-wider font-extrabold transition-all cursor-pointer ${
+                authMode === "signup"
+                  ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white shadow"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Sign Up
+            </button>
+          </div>
 
-            <div className="max-w-4xl w-full flex flex-col space-y-4" onClick={e => e.stopPropagation()}>
-              <div className="relative h-[60vh] rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-2xl">
-                <img
-                  src={filteredGallery[lightboxIdx].imageUrl}
-                  alt={filteredGallery[lightboxIdx].title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain"
+          {/* Subtext describing chosen flow */}
+          {authMode === "passwordless" && !magicLinkSent && (
+            <p className="text-xs text-slate-400 max-w-[280px] leading-relaxed">
+              No passwords needed. We'll send a secure login link to your inbox.
+            </p>
+          )}
+          {(authMode === "login" || authMode === "signup") && (
+            <p className="text-xs text-slate-400 max-w-[280px] leading-relaxed">
+              Please log in with your credentials or connect with Google below.
+            </p>
+          )}
+
+          {/* Form Content */}
+          {authMode === "passwordless" && magicLinkSent ? (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="w-full space-y-4 py-2"
+            >
+              <div className="mx-auto bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 w-12 h-12 rounded-full flex items-center justify-center animate-pulse">
+                <Sparkles className="w-6 h-6 text-emerald-400" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-200">Magic Link Sent!</h3>
+                <p className="text-xs text-slate-400 leading-relaxed px-4">
+                  We sent a secure sign-in link to <strong className="text-cyan-400 font-mono">{authEmail}</strong>. 
+                  Please check your inbox & spam folder, and click the link to sign in.
+                </p>
+              </div>
+              <button
+                onClick={() => setMagicLinkSent(false)}
+                className="text-xs font-bold text-cyan-400 hover:text-cyan-300 transition-colors cursor-pointer mt-2 block mx-auto underline"
+              >
+                Use a different email
+              </button>
+            </motion.div>
+          ) : (
+            <form 
+              onSubmit={authMode === "passwordless" ? handlePasswordlessAuth : handleEmailAuth} 
+              className="w-full space-y-4"
+            >
+              <div className="space-y-1.5 text-left">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="you@domain.com"
+                  required
+                  className="w-full py-3 px-4 rounded-xl bg-[#0b0f1a] border border-slate-800/80 text-slate-200 text-xs placeholder-slate-600 outline-none focus:border-cyan-500/40 transition-all font-mono"
                 />
               </div>
 
-              <div className="text-white px-2 space-y-1">
-                <span className="text-[10px] font-mono text-teal-400 uppercase tracking-widest block">{filteredGallery[lightboxIdx].category} • BBSPIC memories</span>
-                <h3 className="font-display font-extrabold text-lg sm:text-xl">{filteredGallery[lightboxIdx].title}</h3>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-medium">{filteredGallery[lightboxIdx].description}</p>
-              </div>
-            </div>
-          </div>
-        )}
-
-      </section>
-
-      {/* --- CONTACT DESK, MAP POINTER & ACCORDION FAQS --- */}
-      <section id="contact" className="py-24 bg-slate-100/40 dark:bg-slate-900/30 border-t border-slate-200/50 dark:border-slate-800/50 scroll-mt-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          
-          <div className="text-center max-w-3xl mx-auto mb-16">
-            <span className="text-secondary-600 dark:text-teal-400 text-xs sm:text-sm font-bold tracking-widest uppercase bg-secondary-50 dark:bg-teal-950/40 px-3.5 py-1.5 rounded-full border border-secondary-100 dark:border-teal-900/30 inline-block">
-              Support Desk
-            </span>
-            <h2 className="font-display font-extrabold text-3xl sm:text-4xl text-primary-900 dark:text-white mt-4 tracking-tight">
-              Have Any Queries? Connect With Us
-            </h2>
-            <p className="text-slate-600 dark:text-slate-300 mt-4 leading-relaxed font-medium">
-              We are situated in the quiet Shivkuti sector near the Ganga river banks of Prayagraj. Send our counselors an instant message below.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-16">
-            
-            {/* Campus Info Cards left */}
-            <div className="lg:col-span-5 space-y-6">
-              <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-xl space-y-5">
-                <h3 className="font-display font-black text-lg text-primary-900 dark:text-white uppercase tracking-tight">Campus Coordinates</h3>
-                
-                <div className="flex items-start space-x-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                  <Compass className="w-5 h-5 text-secondary-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Postal Address</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 leading-normal block mt-0.5">
-                      Shivkuti (Near Ganga River Banks), Prayagraj, Uttar Pradesh, PIN 211004, India.
-                    </span>
-                  </div>
+              {authMode !== "passwordless" && (
+                <div className="space-y-1.5 text-left">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Password
+                  </label>
+                  <input
+                    type="password"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    className="w-full py-3 px-4 rounded-xl bg-[#0b0f1a] border border-slate-800/80 text-slate-200 text-xs placeholder-slate-600 outline-none focus:border-cyan-500/40 transition-all font-mono"
+                  />
                 </div>
+              )}
 
-                <div className="flex items-start space-x-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                  <Phone className="w-5 h-5 text-secondary-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Phone Hotlines</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 block mt-0.5">+91 94520 63588, +91 532 2548232</span>
-                  </div>
+              {authError && (
+                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold text-center font-mono">
+                  {authError}
                 </div>
+              )}
 
-                <div className="flex items-start space-x-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                  <Mail className="w-5 h-5 text-secondary-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Support Email</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 block mt-0.5">contact@bbsschools.com</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Map grid representation */}
-              <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-xl h-60 overflow-hidden relative flex flex-col justify-end p-5">
-                <div className="absolute inset-0 bg-slate-50 dark:bg-slate-950 -z-10 flex items-center justify-center">
-                  <div className="w-full h-full relative opacity-30">
-                    <div className="absolute inset-0 bg-[radial-gradient(#3b82f6_1.5px,transparent_1.5px)] [background-size:16px_16px]" />
-                    <div className="absolute top-1/2 left-1/2 w-32 h-32 border-4 border-dashed border-primary-500/20 rounded-full -translate-x-1/2 -translate-y-1/2 animate-pulse" />
-                  </div>
-                  <div className="absolute flex flex-col items-center">
-                    <div className="bg-primary-900 text-white p-2.5 rounded-full shadow-lg animate-bounce">
-                      <GraduationCap className="w-6 h-6" />
-                    </div>
-                    <span className="font-display font-extrabold text-xs text-primary-900 dark:text-white mt-1.5">BBSPIC Shivkuti</span>
-                  </div>
-                </div>
-
-                <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-3 rounded-xl border border-slate-200/40 dark:border-slate-800 flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">Prayagraj, Uttar Pradesh</span>
-                  <a
-                    href="https://www.google.com/maps/search/?api=1&query=Brij+Behari+Sahai+Public+Inter+College+Shivkuti+Prayagraj"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="bg-primary-900 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg hover:bg-primary-950 transition-colors"
-                  >
-                    Open Directions
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            {/* Counsel form right */}
-            <div className="lg:col-span-7">
-              <div className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 p-6 sm:p-8 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-xl space-y-6">
-                <div>
-                  <h3 className="font-display font-extrabold text-lg sm:text-xl text-primary-900 dark:text-white">Send Direct Message to Counselors</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Submit specific child queries and our admissions wing will review.</p>
-                </div>
-
-                {msgStatus === "sent" ? (
-                  <div className="bg-teal-500/10 border border-teal-500/20 p-6 rounded-2xl text-center space-y-3 animate-fade-in">
-                    <div className="bg-teal-100 text-teal-600 w-10 h-10 rounded-full flex items-center justify-center mx-auto">
-                      <Check className="w-5 h-5" />
-                    </div>
-                    <h4 className="font-display font-bold text-base text-primary-900 dark:text-white">Message Delivered</h4>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed font-medium">Thank you! Your inquiries have been registered on our communication servers. Representation will respond shortly.</p>
-                    <button type="button" onClick={() => setMsgStatus("idle")} className="text-xs text-primary-700 dark:text-blue-400 font-bold hover:underline">Send another message</button>
-                  </div>
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="w-full py-3 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 hover:scale-[1.01] active:scale-95 text-white font-extrabold text-xs cursor-pointer shadow-lg shadow-cyan-600/10 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {authSubmitting ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : authMode === "passwordless" ? (
+                  <Sparkles className="w-4 h-4" />
+                ) : authMode === "login" ? (
+                  <LogIn className="w-4 h-4" />
                 ) : (
-                  <form onSubmit={handleMessageSend} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Sender Full Name *</label>
-                        <input
-                          type="text"
-                          required
-                          value={msgInput.name}
-                          onChange={(e) => setMsgInput(prev => ({ ...prev, name: e.target.value }))}
-                          placeholder="e.g. S. K. Pathak"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Contact Email Address</label>
-                        <input
-                          type="email"
-                          value={msgInput.email}
-                          onChange={(e) => setMsgInput(prev => ({ ...prev, email: e.target.value }))}
-                          placeholder="e.g. pathak@gmail.com"
-                          className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none"
-                        />
-                      </div>
-                    </div>
+                  <UserPlus className="w-4 h-4" />
+                )}
+                <span>
+                  {authMode === "passwordless"
+                    ? "Send Magic Link"
+                    : authMode === "login"
+                    ? "Sign In"
+                    : "Create Account"}
+                </span>
+              </button>
+            </form>
+          )}
 
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Core Query Details *</label>
-                      <textarea
-                        rows={4}
-                        required
-                        value={msgInput.msg}
-                        onChange={(e) => setMsgInput(prev => ({ ...prev, msg: e.target.value }))}
-                        placeholder="Type query or transportation requirements here..."
-                        className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-primary-600 focus:outline-none resize-none"
-                      />
-                    </div>
+          {/* Divider */}
+          <div className="w-full flex items-center gap-3">
+            <div className="flex-1 h-[1px] bg-slate-900" />
+            <span className="text-[9px] font-bold text-slate-600 uppercase tracking-widest">
+              or connect with
+            </span>
+            <div className="flex-1 h-[1px] bg-slate-900" />
+          </div>
 
-                    <button
-                      type="submit"
-                      disabled={msgStatus === "sending"}
-                      className="w-full flex items-center justify-center space-x-2 bg-gradient-to-r from-secondary-600 to-primary-900 text-white font-bold py-3.5 rounded-xl shadow-lg cursor-pointer hover:shadow-xl transition-all"
+          {/* Google Popup Auth */}
+          <button
+            onClick={handleGoogleSignIn}
+            disabled={authSubmitting}
+            className="w-full py-3 px-4 rounded-xl border border-slate-800 bg-[#090d16] hover:bg-slate-900 text-slate-300 font-bold text-xs flex items-center justify-center gap-2.5 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
+          >
+            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                fill="#4285F4"
+              />
+              <path
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.77c-.98.66-2.23 1.06-3.72 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                fill="#34A853"
+              />
+              <path
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22-.03-.63z"
+                fill="#FBBC05"
+              />
+              <path
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                fill="#EA4335"
+              />
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+        </motion.div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex bg-[#030712] text-slate-100 font-sans overflow-hidden select-none relative">
+      
+      {/* GLOW BACKGROUND EFFECT */}
+      <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-950/15 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+      <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-indigo-950/20 filter blur-[150px] rounded-full pointer-events-none -z-10" />
+
+      {/* --- SIDEBAR PANEL (DRAWER ON MOBILE, STATIC ON DESKTOP) --- */}
+      <AnimatePresence initial={false}>
+        {isSidebarOpen && (
+          <motion.div
+            initial={{ x: "-100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "-100%" }}
+            transition={{ type: "spring", stiffness: 350, damping: 30 }}
+            className="fixed inset-y-0 left-0 w-80 bg-[#070b16] border-r border-slate-900 flex flex-col justify-between shrink-0 z-50 shadow-2xl"
+          >
+            {/* Sidebar Header */}
+            <div className="p-4 border-b border-slate-900/60 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="bg-gradient-to-tr from-cyan-500 to-indigo-600 p-2 rounded-xl shadow-md">
+                  <Cpu className="w-5 h-5 text-white animate-spin-slow" />
+                </div>
+                <div>
+                  <h2 className="font-display font-extrabold text-sm text-white tracking-tight uppercase">
+                    Indus AI Hub
+                  </h2>
+                  <p className="text-[10px] text-cyan-400 font-mono font-bold tracking-widest uppercase">
+                    v1.02 Active
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsSidebarOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-900 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            {/* Conversation History */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-none">
+              <button
+                onClick={createNewConversation}
+                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl border border-dashed border-slate-800 bg-slate-900/10 hover:bg-slate-900/40 hover:border-slate-700 transition-all text-xs font-bold text-slate-300 group cursor-pointer"
+              >
+                <Plus className="w-4 h-4 text-cyan-400 group-hover:rotate-90 transition-transform duration-300" />
+                <span>New Conversation</span>
+              </button>
+
+              <div className="pt-4 pb-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest px-1">
+                Recent Chats
+              </div>
+
+              <div className="space-y-1">
+                {conversations.length === 0 ? (
+                  <p className="text-xs text-slate-600 text-center py-4 italic">
+                    No conversation history.
+                  </p>
+                ) : (
+                  conversations.map((conv) => (
+                    <div
+                      key={conv.id}
+                      onClick={() => {
+                        setActiveConvId(conv.id);
+                        setIsSidebarOpen(false);
+                      }}
+                      className={`flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-medium cursor-pointer transition-all select-none group ${
+                        activeConvId === conv.id
+                          ? "bg-slate-900 border border-slate-800/60 text-cyan-400"
+                          : "text-slate-400 hover:bg-slate-900/35 hover:text-slate-200"
+                      }`}
                     >
-                      {msgStatus === "sending" ? (
-                        <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      ) : (
-                        <>
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>Submit Query Message</span>
-                        </>
-                      )}
-                    </button>
-                  </form>
+                      <div className="flex items-center gap-2 truncate pr-2">
+                        <Brain className={`w-3.5 h-3.5 shrink-0 ${activeConvId === conv.id ? "text-cyan-400" : "text-slate-500"}`} />
+                        <span className="truncate">{conv.title}</span>
+                      </div>
+                      <button
+                        onClick={(e) => deleteConversation(conv.id, e)}
+                        className="p-1 rounded opacity-0 group-hover:opacity-100 hover:bg-slate-800 text-slate-500 hover:text-rose-400 transition-all cursor-pointer"
+                        title="Delete Chat"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
                 )}
               </div>
             </div>
 
+            {/* Sidebar Footer with Account info & Logout */}
+            <div className="p-4 border-t border-slate-900 bg-[#050811] space-y-3 shrink-0">
+              <div className="flex items-center gap-2.5 p-2 bg-slate-950/80 rounded-xl border border-slate-900">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center text-white text-xs font-bold font-mono shadow-md">
+                  {user?.email?.[0]?.toUpperCase() || "U"}
+                </div>
+                <div className="flex-1 min-w-0 text-left">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider leading-none">
+                    Signed In As
+                  </p>
+                  <p className="text-xs font-semibold text-slate-300 truncate leading-tight mt-1" title={user?.email || ""}>
+                    {user?.email || "Authenticated User"}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={handleSignOut}
+                className="w-full py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 hover:border-rose-500/30 text-rose-400 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out Account</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* OVERLAY FOR SIDEBAR ON MOBILE */}
+      {isSidebarOpen && (
+        <div
+          onClick={() => setIsSidebarOpen(false)}
+          className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs z-40"
+        />
+      )}
+
+      {/* --- MAIN CORE PANEL --- */}
+      <div className="flex-1 flex flex-col h-screen overflow-hidden relative">
+        
+        {/* TOP INTERACTIVE HEADER (Matches Image exactly!) */}
+        <header className="h-16 border-b border-slate-900 bg-[#030712]/80 backdrop-blur-md px-4 flex items-center justify-between z-30 shrink-0">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              className="p-2 rounded-xl hover:bg-slate-900 text-slate-300 hover:text-white transition-colors cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center">
+              <h1 className="text-base font-extrabold text-slate-100 tracking-tight flex items-center">
+                Indus AI
+              </h1>
+              <span className="text-[9px] font-black tracking-wider text-cyan-400 border border-cyan-500/20 bg-cyan-500/10 rounded-md px-1.5 py-0.5 ml-2.5 uppercase select-none">
+                V1.02
+              </span>
+            </div>
           </div>
 
-          {/* Accordion FAQs */}
-          <div className="border-t border-slate-200/40 dark:border-slate-800/50 pt-16">
-            <div className="text-center max-w-2xl mx-auto mb-10">
-              <h3 className="font-display font-extrabold text-xl sm:text-2xl text-primary-900 dark:text-white">Frequently Asked Admissions FAQ</h3>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-2">Browse swift answers detailing timetables, transportation coordinates, and syllabus designs.</p>
-            </div>
+          <div className="flex items-center gap-3 relative">
+            <button
+              onClick={() => setShowDetailsDropdown(!showDetailsDropdown)}
+              className="p-2.5 rounded-full hover:bg-slate-900 text-slate-400 hover:text-slate-100 transition-colors cursor-pointer"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
 
-            <div className="max-w-3xl mx-auto space-y-3.5">
-              {faqs.map((faq, fidx) => {
-                const isOpen = openFaq === fidx;
-                return (
-                  <div key={fidx} className="glass-panel bg-white/95 dark:bg-[#0c1221]/95 rounded-xl border border-slate-200/50 dark:border-slate-800/50 overflow-hidden shadow-sm">
-                    <button
-                      onClick={() => setOpenFaq(isOpen ? null : fidx)}
-                      className="w-full flex items-center justify-between p-5 text-left font-display font-extrabold text-xs sm:text-base text-primary-900 dark:text-white hover:bg-slate-100/30 dark:hover:bg-slate-800/30 cursor-pointer"
+            {/* Quick Details Dropdown */}
+            <AnimatePresence>
+              {showDetailsDropdown && (
+                <>
+                  <div className="fixed inset-0 z-20" onClick={() => setShowDetailsDropdown(false)} />
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                    className="absolute right-0 top-full mt-2 w-72 p-4 rounded-2xl border border-slate-800 bg-[#090d16] shadow-2xl backdrop-blur-xl text-left z-30 space-y-3.5"
+                  >
+                    <div className="border-b border-slate-900 pb-2">
+                      <p className="text-xs font-bold text-slate-200">Session Connections</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">Secure Google AI Studio backend container connection</p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span>API Server:</span>
+                        <span className="font-mono text-cyan-400 font-bold">Secure Server-Side</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span>Account Email:</span>
+                        <span className="font-mono text-slate-300 truncate max-w-[140px]" title={user?.email || ""}>{user?.email || "Anonymous"}</span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-900 flex flex-col gap-2">
+                      <button
+                        onClick={() => {
+                          if (user) {
+                            localStorage.removeItem(`gemini_conversations_${user.uid}`);
+                          }
+                          setConversations([]);
+                          setActiveConvId("");
+                          setShowDetailsDropdown(false);
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-rose-500/20 transition-all cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Clear All Conversations</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          handleSignOut();
+                          setShowDetailsDropdown(false);
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-slate-700 transition-all cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
+        </header>
+
+        {/* --- MAIN CHAT VIEW (Supports super smooth scrolling & zero lag) --- */}
+        <main className="flex-1 overflow-y-auto px-4 py-8 md:px-8 space-y-6 scrollbar-none">
+          <div className="max-w-4xl mx-auto w-full h-full flex flex-col justify-between">
+            
+            {!activeConv || activeConv.messages.length === 0 ? (
+              
+              // SPLASH STATE (Matches photo exactly!)
+              <div className="flex-1 flex flex-col items-center justify-center text-center space-y-12 my-auto">
+                
+                {/* Active Neural Matrix glowing logo */}
+                <div className="space-y-6 flex flex-col items-center">
+                  <motion.div
+                    initial={{ scale: 0.9, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ duration: 0.5, ease: "easeOut" }}
+                    className="relative w-18 h-18 flex items-center justify-center rounded-[22px] bg-slate-950 border border-cyan-500/35 shadow-[0_0_30px_rgba(6,182,212,0.18)]"
+                  >
+                    {/* Inner glowing symbol */}
+                    <div className="absolute inset-0.5 rounded-[20px] bg-gradient-to-br from-cyan-500/10 to-indigo-600/10 pointer-events-none" />
+                    <Compass className="w-8 h-8 text-cyan-400" />
+                  </motion.div>
+
+                  <div className="space-y-2">
+                    <motion.h2
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1, duration: 0.4 }}
+                      className="text-xl md:text-2xl font-bold text-slate-100 tracking-tight"
                     >
-                      <span>{faq.question}</span>
-                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-300 ${isOpen ? "rotate-180 text-secondary-600" : ""}`} />
-                    </button>
+                      Active Neural Matrix
+                    </motion.h2>
+                    <motion.p
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.2, duration: 0.4 }}
+                      className="text-xs text-slate-500 leading-normal max-w-sm mx-auto"
+                    >
+                      Runs directly in-browser. Zero tracking. Instant execution.
+                    </motion.p>
+                  </div>
+                </div>
 
-                    {isOpen && (
-                      <div className="px-5 pb-5 border-t border-slate-100 dark:border-slate-800/40 bg-slate-50/10 dark:bg-slate-900/10">
-                        <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm leading-relaxed mt-4 font-medium">{faq.answer}</p>
+                {/* SUGGESTIONS BENTO BOX CARDS */}
+                <motion.div
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.3, duration: 0.5 }}
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full max-w-2xl"
+                >
+                  {QUICK_PROMPTS.map((item, idx) => (
+                    <div
+                      key={idx}
+                      onClick={() => handleQuickPromptClick(item.prompt)}
+                      className="p-4 rounded-2xl border border-slate-900/80 bg-[#070a13]/30 hover:bg-[#070a13]/60 hover:border-slate-800 transition-all cursor-pointer text-left group hover:-translate-y-0.5"
+                    >
+                      <div className="flex items-center gap-3 mb-1.5">
+                        <div className="p-1.5 bg-[#0a0f1d] rounded-lg border border-slate-800">
+                          {item.icon}
+                        </div>
+                        <span className="text-xs font-bold text-slate-300">
+                          {item.title}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 group-hover:text-slate-400 transition-colors">
+                        {item.desc}
+                      </p>
+                    </div>
+                  ))}
+                </motion.div>
+              </div>
+
+            ) : (
+
+              // CONVERSATION THREAD
+              <div className="space-y-6 pb-28">
+                {activeConv.messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex gap-3.5 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                  >
+                    {msg.role !== "user" && (
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 via-indigo-600 to-pink-500 flex items-center justify-center shadow-lg shrink-0">
+                        <Sparkles className="w-5 h-5 text-white" />
+                      </div>
+                    )}
+
+                    <div className="flex flex-col max-w-[85%] space-y-1 text-left">
+                      <div
+                        className={`rounded-2xl p-4 text-sm shadow-sm ${
+                          msg.role === "user"
+                            ? "bg-indigo-600/10 border border-indigo-500/25 text-slate-100 rounded-tr-none self-end shadow-indigo-600/5"
+                            : "bg-[#090d16]/90 border border-slate-900/60 rounded-tl-none text-slate-200"
+                        }`}
+                      >
+                        {msg.role === "user" ? (
+                          <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                        ) : (
+                          <MarkdownRenderer content={msg.content} />
+                        )}
+                      </div>
+
+                      {/* Grounding Sources block */}
+                      {msg.sources && msg.sources.length > 0 && (
+                        <div className="mt-2 p-3 rounded-xl bg-slate-950/60 border border-slate-900 flex flex-col gap-2">
+                          <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                            <Globe className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>Web References Found</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.sources.map((src, sIdx) => (
+                              <a
+                                key={sIdx}
+                                href={src.uri}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[10px] text-slate-300 hover:text-cyan-400 hover:border-slate-700 transition-all cursor-pointer"
+                              >
+                                <ExternalLink className="w-2.5 h-2.5" />
+                                <span className="max-w-[120px] truncate">{src.title}</span>
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-end mt-1 px-1 w-full text-[9px] font-mono text-slate-600">
+                        <span className="shrink-0">{msg.timestamp}</span>
+                      </div>
+                    </div>
+
+                    {msg.role === "user" && (
+                      <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-300 shrink-0">
+                        <User className="w-5 h-5" />
                       </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
+                ))}
+
+                {/* Simulated loader bar */}
+                {isLoading && (
+                  <div className="flex gap-4 justify-start">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 via-indigo-600 to-pink-500 flex items-center justify-center shadow-lg shrink-0 animate-pulse">
+                      <Sparkles className="w-5 h-5 text-white" />
+                    </div>
+                    <div className="flex flex-col space-y-2">
+                      <div className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-[#090d16] border border-slate-900 text-slate-400 text-xs font-semibold">
+                        <RefreshCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
+                        <span>Thinking...</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div ref={messagesEndRef} />
+              </div>
+            )}
           </div>
+        </main>
 
-        </div>
-      </section>
-
-      {/* --- PROFESSIONAL FOOTER PORTAL --- */}
-      <footer className="bg-slate-900 dark:bg-[#060a12] text-white pt-20 pb-8 border-t border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 mb-16">
+        {/* --- BOTTOM FLOATING COMPACT CHAT CONTROLS (Floating capsule style) --- */}
+        <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-[#030712] via-[#030712]/95 to-transparent z-40">
+          <div className="max-w-3xl mx-auto w-full space-y-3">
             
-            {/* Column 1 branding */}
-            <div className="md:col-span-5 space-y-4">
-              <div className="flex items-center space-x-3">
-                <div className="bg-primary-600 p-2.5 rounded-xl text-white">
-                  <GraduationCap className="w-6.5 h-6.5" />
+            {/* Display Attached Simulated Attachment */}
+            {attachment && (
+              <div className="flex items-center justify-between p-2 rounded-xl bg-[#090d16] border border-cyan-500/20 text-xs max-w-sm mx-auto shadow-xl">
+                <div className="flex items-center gap-2">
+                  <Paperclip className="w-4 h-4 text-cyan-400" />
+                  <span className="text-slate-300 font-medium truncate max-w-[150px]">
+                    {attachment.name}
+                  </span>
                 </div>
-                <div>
-                  <h4 className="font-display font-extrabold text-lg leading-none">BBS PUBLIC</h4>
-                  <p className="text-[10px] font-bold text-teal-400 tracking-wider uppercase leading-none mt-1">INTER COLLEGE</p>
-                </div>
+                <button
+                  onClick={() => setAttachment(null)}
+                  className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-100 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-sm font-medium">
-                Dedicated to academic perfection and character sculpture since 2004. Educating children from Kindergarten to Senior Secondary intermediate board level in Shivkuti, Prayagraj.
-              </p>
-              <div className="text-[10px] font-mono text-slate-500 font-bold uppercase">
-                Estd. 2004 • BBS SHIKSHA SAMITI • BOARD bluePRINT
+            )}
+
+            {/* Input Floating Capsule Pill Block (Exactly matches screenshot styling!) */}
+            <div className="relative rounded-full bg-[#080c15] border border-slate-800/80 p-2.5 shadow-2xl flex items-center gap-2.5 px-4 focus-within:border-cyan-500/40">
+              
+              {/* Dynamic Model Option dropdown selector pill */}
+              <div className="relative">
+                <button
+                  onClick={() => setShowModelDropdown(!showModelDropdown)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#111624] border border-slate-800 hover:border-slate-700 text-xs font-bold text-slate-200 cursor-pointer select-none whitespace-nowrap active:scale-95 transition-all"
+                >
+                  <span>{currentModelObj.icon}</span>
+                  <span className="text-[11px] font-semibold flex items-center gap-1">
+                    {currentModelObj.name}
+                  </span>
+                  <ChevronDown className="w-3 h-3 text-slate-500" />
+                </button>
+
+                <AnimatePresence>
+                  {showModelDropdown && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setShowModelDropdown(false)} />
+                      <motion.div
+                        initial={{ opacity: 0, y: -15, scale: 0.95 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -15, scale: 0.95 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute bottom-full left-0 mb-3 w-72 p-2 rounded-2xl border border-slate-800 bg-[#090d16]/95 backdrop-blur-xl shadow-2xl text-left z-50"
+                      >
+                        <div className="px-3 py-2 text-[9px] font-black text-slate-500 uppercase tracking-widest border-b border-slate-900 mb-1">
+                          <span>Select Neural Engine</span>
+                        </div>
+                        <div className="space-y-0.5 max-h-80 overflow-y-auto scrollbar-none">
+                          {AI_MODELS.map((model) => {
+                            const descText = getDynamicDesc(model);
+                            return (
+                              <button
+                                key={model.id}
+                                onClick={() => {
+                                  setSelectedModel(model.id);
+                                  setShowModelDropdown(false);
+                                }}
+                                className={`w-full text-left p-2 rounded-xl flex items-start gap-2.5 transition-colors cursor-pointer ${
+                                  selectedModel === model.id
+                                    ? "bg-cyan-500/10 text-cyan-400 border border-cyan-500/10"
+                                    : "hover:bg-slate-900/60 text-slate-400 hover:text-slate-200"
+                                }`}
+                              >
+                                <span className="text-base mt-0.5">{model.icon}</span>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <p className="text-xs font-bold leading-tight flex items-center gap-1">
+                                      {model.name}
+                                    </p>
+                                  </div>
+                                  <p className="text-[10px] text-slate-500 mt-0.5 leading-normal truncate">
+                                    {descText}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    </>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Text Input area (Initiate response...) */}
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyPress}
+                placeholder="Initiate response..."
+                rows={1}
+                className="flex-1 bg-transparent outline-none border-none text-slate-200 text-xs py-1.5 px-1 placeholder-slate-600 resize-none overflow-y-auto max-h-20 scrollbar-none text-left"
+              />
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleAttachmentClick}
+                  className="p-1.5 rounded-full hover:bg-slate-900 text-slate-500 hover:text-slate-200 transition-colors cursor-pointer"
+                  title="Attach analysis document or image"
+                >
+                  <Paperclip className="w-4.5 h-4.5" />
+                </button>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileChange}
+                  className="hidden"
+                  accept="image/*,.pdf,.txt"
+                />
+
+                {/* Circular Send Arrow button */}
+                <button
+                  onClick={() => handleSendMessage()}
+                  disabled={!input.trim() && !attachment}
+                  className={`p-2.5 rounded-full transition-all flex items-center justify-center ${
+                    input.trim() || attachment
+                      ? "bg-[#14b8a6] hover:bg-[#0d9488] text-white cursor-pointer shadow-lg shadow-teal-500/10 active:scale-95"
+                      : "bg-[#0c101d] text-slate-700 cursor-not-allowed"
+                  }`}
+                >
+                  <ArrowUp className="w-4 h-4 font-black" />
+                </button>
               </div>
             </div>
 
-            {/* Column 2 links */}
-            <div className="md:col-span-3 space-y-4">
-              <h5 className="text-xs font-mono font-bold text-slate-400 uppercase tracking-widest border-l-2 border-teal-500 pl-2">Quick Links</h5>
-              <ul className="space-y-2.5 text-xs sm:text-sm text-slate-300 font-bold">
-                <li><button onClick={() => handleScrollToSection("home")} className="hover:text-teal-400 transition-colors cursor-pointer">Home Portal</button></li>
-                <li><button onClick={() => handleScrollToSection("about")} className="hover:text-teal-400 transition-colors cursor-pointer">About BBSPIC</button></li>
-                <li><button onClick={() => handleScrollToSection("academics")} className="hover:text-teal-400 transition-colors cursor-pointer">Streams & Course</button></li>
-                <li><button onClick={() => handleScrollToSection("facilities")} className="hover:text-teal-400 transition-colors cursor-pointer">Infrastructure</button></li>
-                <li><button onClick={() => handleScrollToSection("admissions")} className="hover:text-teal-400 transition-colors cursor-pointer">Online Admission Open</button></li>
-              </ul>
-            </div>
-
-            {/* Column 3 helpdesk */}
-            <div className="md:col-span-4 space-y-4">
-              <h5 className="text-xs font-mono font-bold text-slate-400 uppercase tracking-widest border-l-2 border-teal-500 pl-2">Admissions Helpdesk</h5>
-              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed font-medium">
-                Shivkuti Campus, Prayagraj, Uttar Pradesh, PIN 211004, India.
-              </p>
-              <div className="space-y-1.5 text-xs sm:text-sm text-slate-300 font-semibold">
-                <p>Phone: +91 94520 63588</p>
-                <p>Landline: +91 532 2548232</p>
-                <p>Email: contact@bbsschools.com</p>
-              </div>
-            </div>
-
-          </div>
-
-          <div className="border-t border-slate-800 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-            <p className="text-center sm:text-left font-medium">
-              &copy; 2026 Brij Behari Sahai Public Inter College, Prayagraj. All rights reserved.
-            </p>
-            <div className="flex items-center space-x-1 text-[10px] text-slate-500 font-mono">
-              <span>Made with dedication for our scholars</span>
-              <Heart className="w-3.5 h-3.5 text-red-500 fill-red-500 shrink-0" />
+            {/* Footnote text */}
+            <div className="text-center text-[10px] text-slate-600 font-medium">
+              Free AI Multi-Model Preview • Secure Server-Side Integration
             </div>
           </div>
         </div>
-      </footer>
 
+      </div>
+
+      {/* --- CLAUDE-STYLE LIMITS ERROR DIALOG MODAL --- */}
+      <AnimatePresence>
+        {showLimitModal && (
+          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="max-w-md w-full p-6 rounded-3xl border border-rose-500/30 bg-[#090d16] text-center shadow-2xl relative"
+            >
+              <div className="absolute top-4 right-4">
+                <button
+                  onClick={() => setShowLimitModal(false)}
+                  className="p-1.5 rounded-xl hover:bg-slate-900 text-slate-500 hover:text-slate-200 transition-colors cursor-pointer"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
+
+              <div className="w-14 h-14 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center mx-auto mb-4">
+                <Shield className="w-7 h-7" />
+              </div>
+
+              <h3 className="font-display font-black text-lg text-slate-100 tracking-tight">
+                AI Capacity Threshold Reached
+              </h3>
+              <p className="text-xs text-rose-400 font-semibold font-mono mt-1 uppercase tracking-widest">
+                Shield Active
+              </p>
+
+              <p className="text-sm text-slate-400 leading-relaxed mt-3">
+                {limits
+                  ? `You've used all of your ${limits.limit} free requests for this window. Our servers implement rate quotas to keep this application free and secure for all users.`
+                  : "You've temporarily reached your usage threshold. To preserve resources and ensure free usage, limits resets periodically."}
+              </p>
+
+              {limits && (
+                <div className="mt-5 p-4 bg-slate-950 border border-slate-900 rounded-2xl flex flex-col items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    Limit Reset Countdown
+                  </span>
+                  <span className="text-lg font-mono font-black text-rose-400 flex items-center gap-1.5">
+                    <Clock className="w-4.5 h-4.5 animate-pulse" />
+                    {Math.ceil(limits.resetInMs / 60000)} minutes remaining
+                  </span>
+                </div>
+              )}
+
+              <div className="flex gap-3 mt-6">
+                <button
+                  onClick={() => setShowLimitModal(false)}
+                  className="flex-1 py-3 px-4 rounded-xl border border-slate-800 hover:bg-slate-900 text-slate-300 font-bold text-xs cursor-pointer transition-colors"
+                >
+                  Close Window
+                </button>
+                <button
+                  onClick={() => {
+                    fetchLimits(clientId);
+                    setShowLimitModal(false);
+                  }}
+                  className="flex-1 py-3 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-cyan-600/25 transition-all"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Check Balance</span>
+                </button>
+              </div>
+
+              {/* Reset Quota bypass option */}
+              <div className="mt-4 pt-4 border-t border-slate-900/60">
+                <button
+                  onClick={resetLimits}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 hover:scale-[1.01] active:scale-95 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-lg transition-all"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Instant Reset Quota (Bypass)</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
