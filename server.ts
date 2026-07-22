@@ -121,131 +121,7 @@ app.post("/api/chat", async (req, res) => {
   try {
     const updatedLimitState = getClientLimitState(clientId);
 
-    // --- CASE 1: REAL OPENAI GPT-4o ---
-    if (selectedModel === "gpt" && process.env.OPENAI_API_KEY) {
-      try {
-        const response = await fetch("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: "gpt-4o",
-            messages: messages.map((m: any) => ({
-              role: m.role === "assistant" ? "assistant" : "user",
-              content: m.content,
-            })),
-          }),
-        });
-
-        if (!response.ok) {
-          const errText = await response.text();
-          throw new Error(`OpenAI API returned status ${response.status}: ${errText}`);
-        }
-
-        const data: any = await response.json();
-        const content = data.choices?.[0]?.message?.content || "No response received from OpenAI GPT-4o.";
-        res.json({
-          content,
-          sources: [],
-          limits: updatedLimitState,
-          isReal: true,
-        });
-        return;
-      } catch (err: any) {
-        console.error("Failed to query real OpenAI API, falling back to simulation:", err);
-      }
-    }
-
-    // --- CASE 2: REAL ANTHROPIC CLAUDE 3.5 SONNET ---
-    if (selectedModel === "claude" && process.env.ANTHROPIC_API_KEY) {
-      try {
-        const anthropicMessages = messages
-          .filter((m: any) => m.role === "user" || m.role === "assistant")
-          .map((m: any) => ({
-            role: m.role === "assistant" ? "assistant" : "user",
-            content: m.content,
-          }));
-
-        const response = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-api-key": process.env.ANTHROPIC_API_KEY!,
-            "anthropic-version": "2023-06-01",
-          },
-          body: JSON.stringify({
-            model: "claude-3-5-sonnet-latest",
-            max_tokens: 4096,
-            messages: anthropicMessages,
-          }),
-        });
-
-        if (!response.ok) {
-          const errText = await response.text();
-          throw new Error(`Anthropic API returned status ${response.status}: ${errText}`);
-        }
-
-        const data: any = await response.json();
-        const content = data.content?.[0]?.text || "No response received from Anthropic Claude.";
-        res.json({
-          content,
-          sources: [],
-          limits: updatedLimitState,
-          isReal: true,
-        });
-        return;
-      } catch (err: any) {
-        console.error("Failed to query real Anthropic API, falling back to simulation:", err);
-      }
-    }
-
-    // --- CASE 3: REAL DEEPSEEK-R1 REASONING ENGINE ---
-    if (selectedModel === "deepseek" && process.env.DEEPSEEK_API_KEY) {
-      try {
-        const response = await fetch("https://api.deepseek.com/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: "deepseek-reasoner",
-            messages: messages.map((m: any) => ({
-              role: m.role === "assistant" ? "assistant" : "user",
-              content: m.content,
-            })),
-          }),
-        });
-
-        if (!response.ok) {
-          const errText = await response.text();
-          throw new Error(`DeepSeek API returned status ${response.status}: ${errText}`);
-        }
-
-        const data: any = await response.json();
-        const messageObj = data.choices?.[0]?.message;
-        let content = messageObj?.content || "No response received from DeepSeek-R1.";
-        const reasoningContent = messageObj?.reasoning_content;
-
-        if (reasoningContent) {
-          content = `<think>\n${reasoningContent}\n</think>\n\n${content}`;
-        }
-
-        res.json({
-          content,
-          sources: [],
-          limits: updatedLimitState,
-          isReal: true,
-        });
-        return;
-      } catch (err: any) {
-        console.error("Failed to query real DeepSeek API, falling back to simulation:", err);
-      }
-    }
-
-    // --- CASE 4: POLLINATIONS (STABLE DIFFUSION TEXT-TO-IMAGE) ---
+    // --- CASE 1: POLLINATIONS (STABLE DIFFUSION TEXT-TO-IMAGE) ---
     if (selectedModel === "pollinations") {
       const ai = getGeminiClient();
       const model = "gemini-3.5-flash";
@@ -293,26 +169,27 @@ You can download or copy the image link above directly.`;
       return;
     }
 
-    // --- CASE 5: FALLBACK SIMULATION / GEMINI CORE (Default & standard SearchGPT) ---
+    // --- CASE 2: UNIFIED GEMINI API ENGINE (All models powered by Gemini 3.5 API) ---
     const ai = getGeminiClient();
     const model = "gemini-3.5-flash";
-    let systemInstruction = "You are Gemini, a helpful AI trained by Google.";
+    let systemInstruction = "You are Indus AI, a helpful, intelligent, and accurate AI assistant powered by Google Gemini.";
 
-    // Define System Instructions for simulated models
     if (selectedModel === "gpt") {
-      systemInstruction = "You are GPT-4o, an advanced language model trained by OpenAI. You give highly direct, structured, and organized responses with clear lists, friendly tone, and concise style. Note: This model is running in simulation mode. To connect your real OpenAI key, add OPENAI_API_KEY in Settings.";
+      systemInstruction = "You are GPT-4o style AI, powered by Google Gemini 3.5. You give highly direct, structured, and organized responses with clear bullet points, professional tone, and concise style.";
     } else if (selectedModel === "claude") {
-      systemInstruction = "You are Claude 3.5 Sonnet, a sophisticated and articulate AI model designed by Anthropic. You are extremely detailed, highly polite, prioritize depth of explanation, use elegant English, and carefully structure your guidance. Note: This model is running in simulation mode. To connect your real Anthropic key, add ANTHROPIC_API_KEY in Settings.";
+      systemInstruction = "You are Claude 3.5 Sonnet style AI, powered by Google Gemini 3.5. You are extremely detailed, highly polite, prioritize depth of explanation, use clear elegant formatting, and carefully structure your guidance.";
     } else if (selectedModel === "deepseek") {
-      systemInstruction = `You are DeepSeek-R1, an elite AI model specialized in reasoning and coding. Note: This model is running in high-fidelity simulation mode. To connect your real DeepSeek key, add DEEPSEEK_API_KEY in Settings.
-CRITICAL MANDATE: You MUST first write your detailed, raw, step-by-step thinking process inside a single <think> and </think> block at the very start of your response.
+      systemInstruction = `You are DeepSeek-R1 reasoning engine style AI, powered by Google Gemini 3.5.
+CRITICAL MANDATE: You MUST first write your detailed, step-by-step thinking process inside a single <think> and </think> block at the very start of your response.
 Example:
 <think>
-1. Identify the user's core problem.
-2. Outline the steps to build...
-3. Review edge cases.
+1. Identify user requirements.
+2. Formulate step-by-step reasoning.
+3. Verify edge cases.
 </think>
 [Your final comprehensive response goes here]`;
+    } else if (selectedModel === "searchgpt" || useSearchGrounding) {
+      systemInstruction = "You are SearchGPT, an intelligent web-grounded AI assistant powered by Google Gemini. Use up-to-date web facts to answer accurately.";
     }
 
     // Format messages into Gemini API content format (converting roles to user and model)

@@ -291,6 +291,8 @@ export default function App() {
       let errMsg = err.message || "Failed to send sign-in link.";
       if (err.code === "auth/operation-not-allowed") {
         errMsg = "Email link (Passwordless) sign-in is not enabled in your Firebase project. Please go to Firebase Console > Authentication > Sign-in method and enable 'Email link (passwordless sign-in)' under Email/Password provider.";
+      } else if (err.code === "auth/unauthorized-continue-uri") {
+        errMsg = `This domain (${window.location.hostname}) is not allowlisted for redirects in your Firebase project. Please go to your Firebase Console > Authentication > Settings > Authorized domains, and add "${window.location.hostname}" to the list of Authorized Domains.`;
       }
       setAuthError(errMsg);
     } finally {
@@ -742,67 +744,12 @@ export default function App() {
             </p>
           </div>
 
-          {/* Auth Tab Selector */}
-          <div className="flex w-full bg-[#0b0f1a] p-1 rounded-xl border border-slate-800/60">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode("passwordless");
-                setAuthError("");
-                setMagicLinkSent(false);
-              }}
-              className={`flex-1 py-1.5 rounded-lg text-[10px] uppercase tracking-wider font-extrabold transition-all cursor-pointer ${
-                authMode === "passwordless"
-                  ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white shadow"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Password-less
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode("login");
-                setAuthError("");
-              }}
-              className={`flex-1 py-1.5 rounded-lg text-[10px] uppercase tracking-wider font-extrabold transition-all cursor-pointer ${
-                authMode === "login"
-                  ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white shadow"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode("signup");
-                setAuthError("");
-              }}
-              className={`flex-1 py-1.5 rounded-lg text-[10px] uppercase tracking-wider font-extrabold transition-all cursor-pointer ${
-                authMode === "signup"
-                  ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white shadow"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Sign Up
-            </button>
-          </div>
+          <p className="text-xs text-slate-400 max-w-[300px] leading-relaxed">
+            Sign in instantly using a passwordless Magic Link sent to your email or connect directly with Google.
+          </p>
 
-          {/* Subtext describing chosen flow */}
-          {authMode === "passwordless" && !magicLinkSent && (
-            <p className="text-xs text-slate-400 max-w-[280px] leading-relaxed">
-              No passwords needed. We'll send a secure login link to your inbox.
-            </p>
-          )}
-          {(authMode === "login" || authMode === "signup") && (
-            <p className="text-xs text-slate-400 max-w-[280px] leading-relaxed">
-              Please log in with your credentials or connect with Google below.
-            </p>
-          )}
-
-          {/* Form Content */}
-          {authMode === "passwordless" && magicLinkSent ? (
+          {/* Passwordless Form */}
+          {magicLinkSent ? (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -827,7 +774,7 @@ export default function App() {
             </motion.div>
           ) : (
             <form 
-              onSubmit={authMode === "passwordless" ? handlePasswordlessAuth : handleEmailAuth} 
+              onSubmit={handlePasswordlessAuth} 
               className="w-full space-y-4"
             >
               <div className="space-y-1.5 text-left">
@@ -844,22 +791,6 @@ export default function App() {
                 />
               </div>
 
-              {authMode !== "passwordless" && (
-                <div className="space-y-1.5 text-left">
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Password
-                  </label>
-                  <input
-                    type="password"
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="••••••••"
-                    required
-                    className="w-full py-3 px-4 rounded-xl bg-[#0b0f1a] border border-slate-800/80 text-slate-200 text-xs placeholder-slate-600 outline-none focus:border-cyan-500/40 transition-all font-mono"
-                  />
-                </div>
-              )}
-
               {authError && (
                 <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold text-center font-mono">
                   {authError}
@@ -873,20 +804,10 @@ export default function App() {
               >
                 {authSubmitting ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : authMode === "passwordless" ? (
-                  <Sparkles className="w-4 h-4" />
-                ) : authMode === "login" ? (
-                  <LogIn className="w-4 h-4" />
                 ) : (
-                  <UserPlus className="w-4 h-4" />
+                  <Sparkles className="w-4 h-4" />
                 )}
-                <span>
-                  {authMode === "passwordless"
-                    ? "Send Magic Link"
-                    : authMode === "login"
-                    ? "Sign In"
-                    : "Create Account"}
-                </span>
+                <span>Send Magic Sign-In Link</span>
               </button>
             </form>
           )}
@@ -1060,7 +981,7 @@ export default function App() {
       <div className="flex-1 flex flex-col h-screen overflow-hidden relative">
         
         {/* TOP INTERACTIVE HEADER (Matches Image exactly!) */}
-        <header className="h-16 border-b border-slate-900 bg-[#030712]/80 backdrop-blur-md px-4 flex items-center justify-between z-30 shrink-0">
+        <header className="h-16 border-b border-slate-900/80 bg-[#030712]/95 backdrop-blur-md px-4 flex items-center justify-between z-30 shrink-0 sticky top-0 w-full">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -1147,8 +1068,8 @@ export default function App() {
         </header>
 
         {/* --- MAIN CHAT VIEW (Supports super smooth scrolling & zero lag) --- */}
-        <main className="flex-1 overflow-y-auto px-4 py-8 md:px-8 space-y-6 scrollbar-none">
-          <div className="max-w-4xl mx-auto w-full h-full flex flex-col justify-between">
+        <main className="flex-1 overflow-y-auto px-4 pt-4 pb-36 md:px-8 space-y-6 scrollbar-none">
+          <div className="max-w-4xl mx-auto w-full min-h-full flex flex-col justify-between">
             
             {!activeConv || activeConv.messages.length === 0 ? (
               
