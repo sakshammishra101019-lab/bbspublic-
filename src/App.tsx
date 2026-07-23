@@ -853,7 +853,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex bg-[#030712] text-slate-100 font-sans overflow-hidden select-none relative">
+    <div className="h-screen h-[100dvh] w-full flex bg-[#030712] text-slate-100 font-sans overflow-hidden select-none relative">
       
       {/* GLOW BACKGROUND EFFECT */}
       <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-950/15 filter blur-[150px] rounded-full pointer-events-none -z-10" />
@@ -978,10 +978,10 @@ export default function App() {
       )}
 
       {/* --- MAIN CORE PANEL --- */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden relative">
+      <div className="flex-1 flex flex-col h-full w-full overflow-hidden relative min-w-0">
         
-        {/* TOP INTERACTIVE HEADER (Matches Image exactly!) */}
-        <header className="h-16 border-b border-slate-900/80 bg-[#030712]/95 backdrop-blur-md px-4 flex items-center justify-between z-30 shrink-0 sticky top-0 w-full">
+        {/* TOP INTERACTIVE HEADER */}
+        <header className="h-16 min-h-[64px] border-b border-slate-900/80 bg-[#030712] px-4 flex items-center justify-between z-30 shrink-0 w-full">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -1068,7 +1068,7 @@ export default function App() {
         </header>
 
         {/* --- MAIN CHAT VIEW (Supports super smooth scrolling & zero lag) --- */}
-        <main className="flex-1 overflow-y-auto px-4 pt-4 pb-36 md:px-8 space-y-6 scrollbar-none">
+        <main className="flex-1 overflow-y-auto min-h-0 px-4 py-4 md:px-8 space-y-6 scrollbar-none">
           <div className="max-w-4xl mx-auto w-full min-h-full flex flex-col justify-between">
             
             {!activeConv || activeConv.messages.length === 0 ? (
@@ -1226,8 +1226,8 @@ export default function App() {
           </div>
         </main>
 
-        {/* --- BOTTOM FLOATING COMPACT CHAT CONTROLS (Floating capsule style) --- */}
-        <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-[#030712] via-[#030712]/95 to-transparent z-40">
+        {/* --- BOTTOM COMPACT CHAT CONTROLS --- */}
+        <div className="shrink-0 p-3 sm:p-4 bg-[#030712] border-t border-slate-900/60 z-30 w-full">
           <div className="max-w-3xl mx-auto w-full space-y-3">
             
             {/* Display Attached Simulated Attachment */}

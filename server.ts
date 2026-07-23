@@ -20,11 +20,6 @@ function getGeminiClient(): GoogleGenAI {
     }
     aiClient = new GoogleGenAI({
       apiKey: apiKey,
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-        },
-      },
     });
   }
   return aiClient;
@@ -124,7 +119,7 @@ app.post("/api/chat", async (req, res) => {
     // --- CASE 1: POLLINATIONS (STABLE DIFFUSION TEXT-TO-IMAGE) ---
     if (selectedModel === "pollinations") {
       const ai = getGeminiClient();
-      const model = "gemini-3.5-flash";
+      const model = "gemini-2.5-flash";
       const lastUserMessage = messages[messages.length - 1]?.content || "Beautiful landscape";
       
       const promptOptimizerResponse = await ai.models.generateContent({
@@ -169,17 +164,17 @@ You can download or copy the image link above directly.`;
       return;
     }
 
-    // --- CASE 2: UNIFIED GEMINI API ENGINE (All models powered by Gemini 3.5 API) ---
+    // --- CASE 2: UNIFIED GEMINI API ENGINE (All models powered by Google Gemini 2.5 API) ---
     const ai = getGeminiClient();
-    const model = "gemini-3.5-flash";
+    const modelName = "gemini-2.5-flash";
     let systemInstruction = "You are Indus AI, a helpful, intelligent, and accurate AI assistant powered by Google Gemini.";
 
     if (selectedModel === "gpt") {
-      systemInstruction = "You are GPT-4o style AI, powered by Google Gemini 3.5. You give highly direct, structured, and organized responses with clear bullet points, professional tone, and concise style.";
+      systemInstruction = "You are GPT-4o style AI, powered by Google Gemini. You give highly direct, structured, and organized responses with clear bullet points, professional tone, and concise style.";
     } else if (selectedModel === "claude") {
-      systemInstruction = "You are Claude 3.5 Sonnet style AI, powered by Google Gemini 3.5. You are extremely detailed, highly polite, prioritize depth of explanation, use clear elegant formatting, and carefully structure your guidance.";
+      systemInstruction = "You are Claude 3.5 Sonnet style AI, powered by Google Gemini. You are extremely detailed, highly polite, prioritize depth of explanation, use clear elegant formatting, and carefully structure your guidance.";
     } else if (selectedModel === "deepseek") {
-      systemInstruction = `You are DeepSeek-R1 reasoning engine style AI, powered by Google Gemini 3.5.
+      systemInstruction = `You are DeepSeek-R1 reasoning engine style AI, powered by Google Gemini.
 CRITICAL MANDATE: You MUST first write your detailed, step-by-step thinking process inside a single <think> and </think> block at the very start of your response.
 Example:
 <think>
@@ -192,14 +187,32 @@ Example:
       systemInstruction = "You are SearchGPT, an intelligent web-grounded AI assistant powered by Google Gemini. Use up-to-date web facts to answer accurately.";
     }
 
-    // Format messages into Gemini API content format (converting roles to user and model)
-    const contents = messages.map((m: any) => {
-      const role = m.role === "assistant" ? "model" : "user";
-      return {
-        role,
-        parts: [{ text: m.content }],
-      };
-    });
+    // Format messages into Gemini API content format (ensuring valid alternating roles)
+    const rawContents = messages
+      .filter((m: any) => m && m.role && m.content)
+      .map((m: any) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: String(m.content) }],
+      }));
+
+    // Merge consecutive messages with same role for valid Gemini payload
+    const contents: any[] = [];
+    for (const item of rawContents) {
+      if (contents.length > 0 && contents[contents.length - 1].role === item.role) {
+        contents[contents.length - 1].parts[0].text += "\n\n" + item.parts[0].text;
+      } else {
+        contents.push(item);
+      }
+    }
+
+    // Ensure contents starts with user role
+    while (contents.length > 0 && contents[0].role !== "user") {
+      contents.shift();
+    }
+
+    if (contents.length === 0) {
+      contents.push({ role: "user", parts: [{ text: "Hello" }] });
+    }
 
     const config: any = {
       temperature: selectedModel === "deepseek" ? 0.9 : 0.7,
@@ -212,12 +225,29 @@ Example:
 
     let response;
     let fallbackToNoSearch = false;
+
+    // Helper function to invoke generateContent with fallback models
+    async function generateWithFallback(modelsToTry: string[], contentsPayload: any[], configPayload: any) {
+      let lastErr: any = null;
+      for (const mName of modelsToTry) {
+        try {
+          return await ai.models.generateContent({
+            model: mName,
+            contents: contentsPayload,
+            config: configPayload,
+          });
+        } catch (e: any) {
+          console.warn(`Attempt with model ${mName} failed:`, e.message);
+          lastErr = e;
+        }
+      }
+      throw lastErr || new Error("All Gemini models failed to generate response.");
+    }
+
+    const modelsList = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"];
+
     try {
-      response = await ai.models.generateContent({
-        model,
-        contents,
-        config,
-      });
+      response = await generateWithFallback(modelsList, contents, config);
     } catch (apiError: any) {
       if (useSearchGrounding) {
         console.warn("Search grounding failed, retrying without search grounding:", apiError.message);
@@ -225,11 +255,7 @@ Example:
         const configNoSearch = { ...config };
         delete configNoSearch.tools;
         try {
-          response = await ai.models.generateContent({
-            model,
-            contents,
-            config: configNoSearch,
-          });
+          response = await generateWithFallback(modelsList, contents, configNoSearch);
         } catch (retryError: any) {
           throw retryError;
         }
